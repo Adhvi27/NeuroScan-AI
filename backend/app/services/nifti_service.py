@@ -18,6 +18,7 @@ def load_nifti(path: Path) -> tuple[np.ndarray, dict]:
     meta = {
         "shape": list(data.shape),
         "voxel_size_mm": [float(z) for z in zooms],
+        "orientation": [str(axis) for axis in nib.aff2axcodes(affine)],
         "dtype": str(data.dtype),
         "affine": affine.tolist(),
     }

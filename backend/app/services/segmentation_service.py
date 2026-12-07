@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -169,6 +170,11 @@ def run_segmentation(
             regions=[r if isinstance(r, dict) else r for r in regions],
             validation_dice=ckpt_meta.get("mean_dice"),
             preview_png=(preview_dir / overlay_names[0]) if overlay_names else None,
+            patient_id=meta.get("patient_id"),
+            modality=meta.get("modality"),
+            dimensions=meta.get("shape"),
+            voxel_size_mm=meta.get("voxel_size_mm"),
+            orientation=meta.get("orientation"),
         )
     except Exception:
         pdf_path = None
@@ -177,6 +183,7 @@ def run_segmentation(
         "job_id": job_id,
         "scan_id": scan_id,
         "status": "completed",
+        "created_at": datetime.now(timezone.utc).isoformat(),
         "inference_ms": inference_ms,
         "device": device.type,
         "regions": [r if isinstance(r, dict) else r for r in regions],

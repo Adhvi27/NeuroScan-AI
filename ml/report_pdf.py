@@ -23,6 +23,11 @@ def build_pdf_report(
     regions: list,
     validation_dice: float | None,
     preview_png: Path | None = None,
+    patient_id: str | None = None,
+    modality: str | None = None,
+    dimensions: list[int] | None = None,
+    voxel_size_mm: list[float] | None = None,
+    orientation: list[str] | None = None,
 ) -> None:
     buffer = BytesIO()
     c = canvas.Canvas(buffer, pagesize=letter)
@@ -40,6 +45,15 @@ def build_pdf_report(
 
     line("NeuroScan AI — Segmentation Report", bold=True)
     line(f"Scan: {scan_id}  |  Job: {job_id}")
+    line(f"Patient identifier: {patient_id or 'Not recorded'}")
+    if modality:
+        line(f"Modality: {modality}")
+    if dimensions:
+        line(f"Input dimensions: {' × '.join(str(value) for value in dimensions)} voxels")
+    if voxel_size_mm:
+        line(f"Voxel spacing: {' × '.join(f'{value:g}' for value in voxel_size_mm)} mm")
+    if orientation:
+        line(f"Image orientation: {' '.join(orientation)}")
     line(f"Model: {model_name}  |  Weights: {checkpoint}")
     if validation_dice is not None:
         line(f"Checkpoint validation mean Dice (synthetic split): {validation_dice:.4f}")

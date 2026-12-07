@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Niivue, SLICE_TYPE } from "@niivue/niivue";
 import type { RegionLegendEntry } from "@/lib/segmentationRegions";
 
@@ -32,6 +32,19 @@ function applySegmentationColormap(nv: Niivue, legend: RegionLegendEntry[], visi
 }
 
 export type MprLayout = "multiplanar" | "axial" | "coronal" | "sagittal";
+export type MprInteraction = "crosshair" | "pan" | "window";
+
+export type MprViewerHandle = {
+  zoomBy: (factor: number) => void;
+  setInteraction: (mode: MprInteraction) => void;
+  nudgeSlice: (delta: number) => void;
+  setWindow: (brightness: number, contrast: number) => void;
+  resetView: () => void;
+  getVoxel: () => number[] | null;
+  getSliceInfo: () => { index: number; total: number };
+  setSlice: (index: number) => void;
+  setOverlayOpacity: (opacity: number) => void;
+};
 
 function layoutToSliceType(layout: MprLayout): SLICE_TYPE {
   switch (layout) {
@@ -48,29 +61,134 @@ function layoutToSliceType(layout: MprLayout): SLICE_TYPE {
 
 type Props = {
   volumeUrl: string;
-  maskUrl: string;
+  maskUrl?: string;
   layout?: MprLayout;
   className?: string;
-  height?: number;
+  height?: number | string;
   regionLegend?: RegionLegendEntry[];
   visibleLabels?: Record<number, boolean>;
   showMri?: boolean;
+  tone?: "default" | "clinical";
+  hideCaption?: boolean;
+  onReady?: () => void;
+  onLocationChange?: (voxel: number[]) => void;
 };
 
-export function NiiVueMprViewer({
-  volumeUrl,
-  maskUrl,
-  layout = "multiplanar",
-  className,
-  height = 420,
-  regionLegend = [],
-  visibleLabels = {},
-  showMri = true,
-}: Props) {
+export const NiiVueMprViewer = forwardRef<MprViewerHandle, Props>(function NiiVueMprViewer(
+  {
+    volumeUrl,
+    maskUrl,
+    layout = "multiplanar",
+    className,
+    height = 420,
+    regionLegend = [],
+    visibleLabels = {},
+    showMri = true,
+    tone = "default",
+    hideCaption = false,
+    onReady,
+    onLocationChange,
+  },
+  ref,
+) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const nvRef = useRef<Niivue | null>(null);
+  const layoutRef = useRef(layout);
+  const baseWindow = useRef<{ min: number; max: number } | null>(null);
+  const onReadyRef = useRef(onReady);
+  const onLocationChangeRef = useRef(onLocationChange);
+  const viewerConfigRef = useRef({ regionLegend, visibleLabels, showMri });
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(true);
+
+  layoutRef.current = layout;
+  onReadyRef.current = onReady;
+  onLocationChangeRef.current = onLocationChange;
+  viewerConfigRef.current = { regionLegend, visibleLabels, showMri };
+
+  useImperativeHandle(ref, () => ({
+    zoomBy(factor) {
+      const nv = nvRef.current;
+      if (!nv) return;
+      const next = Math.min(8, Math.max(0.35, nv.volScaleMultiplier * factor));
+      nv.volScaleMultiplier = next;
+      nv.drawScene();
+    },
+    setInteraction(mode) {
+      const nv = nvRef.current;
+      if (!nv) return;
+      nv.setDragMode(mode === "pan" ? "pan" : mode === "window" ? "contrast" : "crosshair");
+    },
+    nudgeSlice(delta) {
+      const nv = nvRef.current;
+      if (!nv) return;
+      const current = layoutRef.current;
+      if (current === "sagittal") nv.moveCrosshairInVox(delta, 0, 0);
+      else if (current === "coronal") nv.moveCrosshairInVox(0, delta, 0);
+      else nv.moveCrosshairInVox(0, 0, delta);
+      nv.drawScene();
+    },
+    setWindow(brightness, contrast) {
+      const nv = nvRef.current;
+      const base = baseWindow.current;
+      const vol = nv?.volumes[0];
+      if (!nv || !base || !vol) return;
+      const center = (base.min + base.max) / 2;
+      const half = Math.max((base.max - base.min) / 2, 1e-6);
+      const width = half / Math.max(0.2, contrast);
+      const shift = brightness * half;
+      vol.cal_min = center + shift - width;
+      vol.cal_max = center + shift + width;
+      nv.updateGLVolume();
+    },
+    resetView() {
+      const nv = nvRef.current;
+      if (!nv) return;
+      nv.volScaleMultiplier = 1;
+      nv.setDragMode("crosshair");
+      const vol = nv.volumes[0];
+      const base = baseWindow.current;
+      if (vol && base) {
+        vol.cal_min = base.min;
+        vol.cal_max = base.max;
+        nv.updateGLVolume();
+      }
+      nv.scene.crosshairPos = [0.5, 0.5, 0.5];
+      nv.drawScene();
+    },
+    getVoxel() {
+      const vox = nvRef.current?.vox;
+      return vox ? [...vox] : null;
+    },
+    getSliceInfo() {
+      const nv = nvRef.current;
+      const image = nv?.volumes[0];
+      if (!nv || !image?.dims) return { index: 0, total: 1 };
+      const axis = layoutRef.current === "sagittal" ? 0 : layoutRef.current === "coronal" ? 1 : 2;
+      const dimensions = image.dims;
+      const voxel = nv.vox ?? [0, 0, 0];
+      return { index: Math.round(voxel[axis] ?? 0), total: dimensions[axis + 1] ?? 1 };
+    },
+    setSlice(index) {
+      const nv = nvRef.current;
+      if (!nv?.volumes[0]?.dims) return;
+      const axis = layoutRef.current === "sagittal" ? 0 : layoutRef.current === "coronal" ? 1 : 2;
+      const dimensions = nv.volumes[0].dims;
+      const current = nv.vox?.[axis] ?? 0;
+      const target = Math.max(0, Math.min((dimensions[axis + 1] ?? 1) - 1, Math.round(index)));
+      const delta = target - current;
+      if (axis === 0) nv.moveCrosshairInVox(delta, 0, 0);
+      else if (axis === 1) nv.moveCrosshairInVox(0, delta, 0);
+      else nv.moveCrosshairInVox(0, 0, delta);
+      nv.drawScene();
+    },
+    setOverlayOpacity(opacity) {
+      const nv = nvRef.current;
+      if (!nv || nv.volumes.length < 2) return;
+      nv.setOpacity(1, Math.max(0, Math.min(1, opacity)));
+      nv.drawScene();
+    },
+  }));
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -78,14 +196,20 @@ export function NiiVueMprViewer({
 
     let cancelled = false;
     const nv = new Niivue({
-      backColor: [0.05, 0.05, 0.08, 1],
-      crosshairColor: [0.2, 0.85, 0.55, 0.85],
+      backColor: tone === "clinical" ? [0.063, 0.094, 0.125, 1] : [0.05, 0.05, 0.08, 1],
+      crosshairColor: tone === "clinical" ? [0.13, 0.78, 0.66, 0.9] : [0.2, 0.85, 0.55, 0.85],
       show3Dcrosshair: true,
       isResizeCanvas: true,
       multiplanarForceRender: true,
     });
     nvRef.current = nv;
-    applySegmentationColormap(nv, regionLegend, visibleLabels);
+    const viewerConfig = viewerConfigRef.current;
+    nv.onLocationChange = (location: unknown) => {
+      if (!location || typeof location !== "object") return;
+      const vox = (location as { vox?: unknown }).vox;
+      if (Array.isArray(vox)) onLocationChangeRef.current?.(vox.map(Number));
+    };
+    applySegmentationColormap(nv, viewerConfig.regionLegend, viewerConfig.visibleLabels);
 
     (async () => {
       try {
@@ -93,19 +217,31 @@ export function NiiVueMprViewer({
         setError(undefined);
         await nv.attachToCanvas(canvas);
         if (cancelled) return;
-        await nv.loadVolumes([
-          { url: volumeUrl, colormap: "gray", opacity: showMri ? 1 : 0 },
-          {
+        const volumes: Parameters<Niivue["loadVolumes"]>[0] = [
+          { url: volumeUrl, colormap: "gray", opacity: viewerConfig.showMri ? 1 : 0 },
+        ];
+        if (maskUrl) {
+          volumes.push({
             url: maskUrl,
             colormap: SEG_COLORMAP,
             opacity: 0.65,
             cal_min: 0,
-            cal_max: Math.max(3, ...regionLegend.map((e) => e.label_id)),
-          },
-        ]);
+            cal_max: Math.max(3, ...viewerConfig.regionLegend.map((e) => e.label_id)),
+          });
+        }
+        await nv.loadVolumes(volumes);
         if (cancelled) return;
-        nv.setSliceType(layoutToSliceType(layout));
+        const vol = nv.volumes[0];
+        if (vol) {
+          baseWindow.current = {
+            min: vol.cal_min ?? 0,
+            max: vol.cal_max ?? 1,
+          };
+        }
+        nv.setSliceType(layoutToSliceType(layoutRef.current));
+        nv.setDragMode("crosshair");
         nv.drawScene();
+        onReadyRef.current?.();
       } catch (e) {
         if (!cancelled) {
           setError(e instanceof Error ? e.message : "Failed to load NIfTI in viewer");
@@ -118,8 +254,9 @@ export function NiiVueMprViewer({
     return () => {
       cancelled = true;
       nvRef.current = null;
+      baseWindow.current = null;
     };
-  }, [volumeUrl, maskUrl]);
+  }, [volumeUrl, maskUrl, tone]);
 
   useEffect(() => {
     const nv = nvRef.current;
@@ -138,12 +275,21 @@ export function NiiVueMprViewer({
     nv.drawScene();
   }, [layout, loading]);
 
+  const frameHeight = typeof height === "number" ? height : undefined;
+
   return (
     <div className={className}>
-      <div className="relative overflow-hidden rounded-xl bg-black" style={{ height }}>
+      <div
+        className={tone === "clinical" ? "relative overflow-hidden bg-black" : "relative overflow-hidden rounded-xl bg-black"}
+        style={{ height: frameHeight ?? height }}
+      >
         <canvas ref={canvasRef} className="h-full w-full" />
         {loading && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/70 text-sm text-emerald-200">
+          <div
+            className={`absolute inset-0 flex items-center justify-center bg-black/70 text-sm ${
+              tone === "clinical" ? "text-[#22C7A9]" : "text-emerald-200"
+            }`}
+          >
             Loading NIfTI…
           </div>
         )}
@@ -153,10 +299,12 @@ export function NiiVueMprViewer({
           </div>
         )}
       </div>
-      <p className="mt-2 text-xs text-slate-500">
-        Grayscale = non-tumor MRI. Colored voxels = segmented abnormal regions (toggle in the region panel). Red /
-        green / blue = necrosis, edema, enhancing when using BraTS-style labels.
-      </p>
+      {!hideCaption && (
+        <p className="mt-2 text-xs text-slate-500">
+          Grayscale = non-tumor MRI. Colored voxels = segmented abnormal regions (toggle in the region panel). Red /
+          green / blue = necrosis, edema, enhancing when using BraTS-style labels.
+        </p>
+      )}
     </div>
   );
-}
+});

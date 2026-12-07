@@ -71,6 +71,7 @@ export type SegmentationResponse = {
   job_id: string;
   scan_id: string;
   status: string;
+  created_at?: string;
   inference_ms?: number;
   device: string;
   regions: {
@@ -149,10 +150,14 @@ export type ModelPerformance = {
   notes: string;
 };
 
-export async function uploadNifti(file: File) {
+export async function uploadNifti(file: File, onProgress?: (percentage: number) => void) {
   const form = new FormData();
   form.append("file", file);
-  const { data } = await api.post<UploadResponse>("/api/upload/nifti", form);
+  const { data } = await api.post<UploadResponse>("/api/upload/nifti", form, {
+    onUploadProgress: (event) => {
+      if (event.total) onProgress?.(Math.round((event.loaded / event.total) * 100));
+    },
+  });
   return data;
 }
 
@@ -166,12 +171,15 @@ export async function uploadGroundTruth(scan_id: string, file: File) {
   return data;
 }
 
-export async function stageDicom(files: File[]) {
+export async function stageDicom(files: File[], onProgress?: (percentage: number) => void) {
   const form = new FormData();
   files.forEach((f) => form.append("files", f));
   const { data } = await api.post<{ staging_id: string; series: DicomSeries[] }>(
     "/api/upload/dicom/stage",
     form,
+    { onUploadProgress: (event) => {
+      if (event.total) onProgress?.(Math.round((event.loaded / event.total) * 100));
+    } },
   );
   return data;
 }
@@ -226,9 +234,93 @@ export async function fetchModelPerformance(modelId?: string) {
   return data;
 }
 
-export async function fetchJob(job_id: string) {
-  const { data } = await api.get(`/api/results/${job_id}`);
+export type ScanSummary = {
+  scan_id: string;
+  filename: string;
+  uploaded_at: string;
+  shape?: number[] | null;
+  voxel_size?: number[] | null;
+  format?: string | null;
+  application_type?: string | null;
+  last_job_id?: string | null;
+  platform_mode?: string | null;
+  patient_id?: string | null;
+  modality?: string | null;
+  report_generated?: boolean;
+  analysis_completed_at?: string | null;
+  study_date?: string | null;
+  orientation?: string[] | null;
+};
+
+export type ScanDetail = ScanSummary & {
+  voxel_size_mm?: number[] | null;
+  series_uid?: string;
+  slice_count?: number;
+  size_bytes?: number;
+  clinical_history?: string | null;
+  modality?: string | null;
+  nifti_path?: string;
+};
+
+export async function fetchScans() {
+  const { data } = await api.get<ScanSummary[]>("/api/scans");
   return data;
+}
+
+export async function deleteScan(scan_id: string) {
+  const { data } = await api.delete<{ scan_id: string; deleted: boolean; deleted_job_ids: string[] }>(`/api/scans/${scan_id}`);
+  return data;
+}
+
+export function regionMeshUrl(job_id: string, label_id: number) {
+  return absoluteApiUrl(`/api/results/${encodeURIComponent(job_id)}/mesh/${label_id}`);
+}
+
+export async function fetchScan(scan_id: string) {
+  const { data } = await api.get<ScanDetail>(`/api/scans/${scan_id}`);
+  return data;
+}
+
+export async function fetchJob(job_id: string) {
+  const { data } = await api.get<Record<string, unknown>>(`/api/results/${job_id}`);
+  return normalizeStoredJob(data);
+}
+
+function normalizeStoredJob(raw: Record<string, unknown>): SegmentationResponse {
+  const job_id = String(raw.job_id ?? "");
+  const scan_id = String(raw.scan_id ?? "");
+  const overlays = Array.isArray(raw.overlay_slices) ? raw.overlay_slices.map(String) : [];
+  return {
+    ...(raw as unknown as SegmentationResponse),
+    job_id,
+    scan_id,
+    status: String(raw.status ?? ""),
+    device: String(raw.device ?? ""),
+    regions: Array.isArray(raw.regions) ? (raw.regions as SegmentationResponse["regions"]) : [],
+    overlay_slices: overlays.map((name) =>
+      name.startsWith("/") ? name : `/api/results/${job_id}/preview/${name}`,
+    ),
+    mask_url: job_id ? `/api/results/${job_id}/mask` : undefined,
+    volume_url: scan_id ? `/api/scans/${scan_id}/volume` : undefined,
+    report_url: job_id ? `/api/results/${job_id}/report` : undefined,
+    report_pdf_url: raw.report_pdf_path ? `/api/results/${job_id}/report.pdf` : undefined,
+  };
+}
+
+export function apiErrorMessage(error: unknown, fallback: string) {
+  if (
+    error &&
+    typeof error === "object" &&
+    "response" in error &&
+    error.response &&
+    typeof error.response === "object" &&
+    "data" in error.response
+  ) {
+    const detail = (error.response as { data?: { detail?: unknown } }).data?.detail;
+    if (typeof detail === "string") return detail;
+  }
+  if (error instanceof Error && error.message) return error.message;
+  return fallback;
 }
 
 export function absoluteApiUrl(path: string) {

@@ -91,6 +91,18 @@ def finalize_dicom_series(staging_id: str, series_uid: str) -> tuple[str, dict]:
     nifti_path = scan_path / "volume.nii.gz"
 
     meta = convert_series_to_nifti(staging_dir, series_uid, nifti_path)
+    try:
+        import pydicom
+        import SimpleITK as sitk
+
+        file_names = sitk.ImageSeriesReader.GetGDCMSeriesFileNames(str(staging_dir), series_uid)
+        header = pydicom.dcmread(file_names[0], stop_before_pixels=True, force=True)
+        meta["modality"] = str(getattr(header, "Modality", "")) or None
+        meta["patient_id"] = str(getattr(header, "PatientID", "")) or None
+        meta["study_date"] = str(getattr(header, "StudyDate", "")) or None
+    except Exception:
+        # The volume remains usable when optional DICOM identifiers are absent.
+        pass
     meta.update(
         {
             "scan_id": scan_id,
@@ -99,6 +111,11 @@ def finalize_dicom_series(staging_id: str, series_uid: str) -> tuple[str, dict]:
             "nifti_path": str(nifti_path),
         }
     )
+    # Use the converted NIfTI header for geometry and orientation metadata.
+    from app.services.nifti_service import load_nifti
+
+    _, nifti_meta = load_nifti(nifti_path)
+    meta.update(nifti_meta)
     save_scan_meta(scan_id, meta)
     shutil.rmtree(staging_dir, ignore_errors=True)
     return scan_id, meta

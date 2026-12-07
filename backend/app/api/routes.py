@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
@@ -24,7 +25,7 @@ from app.services.model_router import (
     list_models_for_api,
     model_id_for_application,
 )
-from app.services.storage import list_scans, load_scan_meta, new_id, save_scan_meta, scan_dir
+from app.services.storage import list_scans, load_scan_meta, new_id, remove_tree, result_dir, save_scan_meta, scan_dir
 from app.core.config import CHECKPOINT_DIR
 
 router = APIRouter(prefix="/api")
@@ -182,12 +183,25 @@ async def load_sample():
 
 @router.get("/scans", response_model=list[ScanSummary])
 def get_scans():
-    from datetime import datetime
+    from datetime import datetime, timezone
 
     items: list[ScanSummary] = []
     for meta in list_scans():
         raw_ts = meta.get("uploaded_at")
         uploaded = datetime.fromisoformat(raw_ts) if isinstance(raw_ts, str) else raw_ts
+        job_id = meta.get("last_job_id")
+        result_path = RESULTS_DIR / str(job_id) / "result.json" if job_id else None
+        report_generated = False
+        completed_at = None
+        if result_path and result_path.is_file():
+            try:
+                result = json.loads(result_path.read_text(encoding="utf-8"))
+                report_dir = result_path.parent
+                report_generated = any((report_dir / name).is_file() for name in ("report.pdf", "report.txt"))
+                created = result.get("created_at")
+                completed_at = datetime.fromisoformat(created) if isinstance(created, str) else datetime.fromtimestamp(result_path.stat().st_mtime, timezone.utc)
+            except (OSError, ValueError):
+                completed_at = datetime.fromtimestamp(result_path.stat().st_mtime, timezone.utc)
         items.append(
             ScanSummary(
                 scan_id=meta["scan_id"],
@@ -195,6 +209,16 @@ def get_scans():
                 uploaded_at=uploaded,
                 shape=meta.get("shape"),
                 voxel_size=meta.get("voxel_size_mm"),
+                format=meta.get("format"),
+                application_type=meta.get("application_type"),
+                last_job_id=meta.get("last_job_id"),
+                platform_mode=meta.get("platform_mode"),
+                patient_id=meta.get("patient_id") or meta.get("PatientID"),
+                modality=meta.get("modality"),
+                report_generated=report_generated,
+                study_date=meta.get("study_date"),
+                orientation=meta.get("orientation"),
+                analysis_completed_at=completed_at,
             )
         )
     return items
@@ -203,9 +227,44 @@ def get_scans():
 @router.get("/scans/{scan_id}")
 def get_scan(scan_id: str):
     try:
-        return load_scan_meta(scan_id)
+        meta = load_scan_meta(scan_id)
     except FileNotFoundError as exc:
         raise HTTPException(404, "Scan not found") from exc
+    summary = next((row for row in get_scans() if row.scan_id == scan_id), None)
+    if summary:
+        meta["report_generated"] = summary.report_generated
+        meta["analysis_completed_at"] = summary.analysis_completed_at.isoformat() if summary.analysis_completed_at else None
+    return meta
+
+
+@router.delete("/scans/{scan_id}")
+def delete_scan(scan_id: str):
+    import re
+
+    if not re.fullmatch(r"scan_[A-Za-z0-9]+", scan_id):
+        raise HTTPException(400, "Invalid study identifier")
+    try:
+        load_scan_meta(scan_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, "Scan not found") from exc
+
+    # Remove only direct children of the configured results directory that
+    # explicitly reference this study; never trust paths from client input.
+    deleted_job_ids: list[str] = []
+    if RESULTS_DIR.exists():
+        for job_dir in RESULTS_DIR.iterdir():
+            result_file = job_dir / "result.json"
+            if not job_dir.is_dir() or not result_file.is_file():
+                continue
+            try:
+                result = json.loads(result_file.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if result.get("scan_id") == scan_id:
+                deleted_job_ids.append(job_dir.name)
+                remove_tree(job_dir)
+    remove_tree(scan_dir(scan_id))
+    return {"scan_id": scan_id, "deleted": True, "deleted_job_ids": deleted_job_ids}
 
 
 @router.post("/scans/{scan_id}/ground-truth", response_model=GroundTruthUploadResponse)
@@ -299,6 +358,7 @@ def segment(body: SegmentationRequest):
         job_id=job_id,
         scan_id=result["scan_id"],
         status=result["status"],
+        created_at=result.get("created_at"),
         inference_ms=result["inference_ms"],
         device=result["device"],
         regions=result["regions"],
@@ -363,6 +423,61 @@ def download_mask(job_id: str):
     if not path.exists():
         raise HTTPException(404, "Mask not found")
     return FileResponse(path, media_type="application/gzip", filename="segmentation.nii.gz")
+
+
+@router.get("/results/{job_id}/mesh/{label_id}")
+def download_region_mesh(job_id: str, label_id: int):
+    import struct
+
+    import nibabel as nib
+    import numpy as np
+    from skimage.measure import marching_cubes
+
+    import re
+
+    if not re.fullmatch(r"job_[A-Za-z0-9]+", job_id):
+        raise HTTPException(400, "Invalid analysis identifier")
+    job_path = result_dir(job_id)
+    result_path = job_path / "result.json"
+    mask_path = job_path / "segmentation.nii.gz"
+    if not result_path.is_file() or not mask_path.is_file():
+        raise HTTPException(404, "Segmentation mask not found")
+    try:
+        result = json.loads(result_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise HTTPException(500, "Stored analysis metadata is invalid") from exc
+    labels = {int(row.get("label_id", -1)) for row in result.get("regions", [])}
+    if label_id <= 0 or label_id not in labels:
+        raise HTTPException(404, "Segmentation region not found")
+
+    mesh_path = job_path / f"region_{label_id}.stl"
+    if not mesh_path.exists():
+        image = nib.load(str(mask_path))
+        mask = np.asanyarray(image.dataobj) == label_id
+        if not np.any(mask):
+            raise HTTPException(404, "This segmentation region has no voxels")
+        step = 2 if mask.size > 32_000_000 else 1
+        try:
+            vertices, faces, _, _ = marching_cubes(mask.astype(np.uint8), level=0.5, step_size=step)
+        except (ValueError, RuntimeError) as exc:
+            raise HTTPException(422, "Could not extract a surface for this region") from exc
+        affine = np.asarray(image.affine, dtype=np.float64)
+        world = vertices @ affine[:3, :3].T + affine[:3, 3]
+        triangles = world[faces]
+        normals = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
+        lengths = np.linalg.norm(normals, axis=1)
+        lengths[lengths == 0] = 1
+        normals = (normals / lengths[:, None]).astype("<f4")
+        records = np.zeros(len(faces), dtype=np.dtype([
+            ("normal", "<f4", (3,)), ("vertices", "<f4", (3, 3)), ("attribute", "<u2")
+        ]))
+        records["normal"] = normals
+        records["vertices"] = triangles.astype("<f4")
+        with mesh_path.open("wb") as stream:
+            stream.write(b"NeuroScan-AI segmentation surface".ljust(80, b"\0"))
+            stream.write(struct.pack("<I", len(records)))
+            stream.write(records.tobytes())
+    return FileResponse(mesh_path, media_type="model/stl", filename=f"region_{label_id}.stl")
 
 
 @router.get("/results/{job_id}/report")

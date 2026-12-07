@@ -3,7 +3,9 @@ import { Brain, Menu, X } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { ClinicalShell } from "@/components/clinical/ClinicalShell";
 import { PlatformModeToggle } from "@/components/layout/PlatformModeToggle";
+import { useSession } from "@/context/SessionContext";
 
 const links = [
   { to: "/", label: "Home" },
@@ -104,7 +106,11 @@ export function Footer({ dark }: { dark?: boolean }) {
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
+  const { platformMode } = useSession();
   const location = useLocation();
+  if (platformMode === "clinical") {
+    return <ClinicalShell>{children}</ClinicalShell>;
+  }
   const isDashboard = dashboardPrefixes.some((p) => location.pathname.startsWith(p));
 
   return (

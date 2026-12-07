@@ -1,3 +1,5 @@
+import { clinical } from "@/components/clinical/clinicalStyles";
+
 type Props = {
   data: {
     primary_finding: string;
@@ -13,40 +15,40 @@ type Props = {
 
 export function ClinicalWorkstationPanel({ data }: Props) {
   return (
-    <div className="rounded-2xl border border-sky-800/60 bg-slate-900/95 p-5 text-left">
-      <p className="text-xs font-semibold uppercase tracking-wide text-sky-400">Clinical assistive summary</p>
-      <p className="mt-2 text-xl font-semibold text-white">{data.primary_finding}</p>
-      <dl className="mt-4 grid gap-2 text-sm">
-        <div className="flex justify-between gap-4 text-slate-400">
-          <dt>Location (AI estimate)</dt>
-          <dd className="text-slate-100">{data.location_summary}</dd>
+    <section className={`${clinical.inset} p-2.5 text-left`}>
+      <p className={clinical.label}>AI-assisted finding</p>
+      <p className="mt-1 text-xs leading-relaxed text-[#F1F5F9]">{data.primary_finding}</p>
+      <dl className="mt-2 space-y-1 text-[11px]">
+        <div className="flex justify-between gap-3 text-[#94A3B8]">
+          <dt>Location estimate</dt>
+          <dd className="text-right text-[#F1F5F9]">{data.location_summary}</dd>
         </div>
-        <div className="flex justify-between gap-4 text-slate-400">
+        <div className="flex justify-between gap-3 text-[#94A3B8]">
           <dt>Pathology voxels</dt>
-          <dd className="font-mono text-sky-200">{data.total_pathology_voxels.toLocaleString()}</dd>
+          <dd className="font-mono text-[#F1F5F9]">{data.total_pathology_voxels.toLocaleString()}</dd>
         </div>
         {data.volume_cm3 != null && (
-          <div className="flex justify-between gap-4 text-slate-400">
+          <div className="flex justify-between gap-3 text-[#94A3B8]">
             <dt>Volume</dt>
-            <dd className="text-slate-100">{data.volume_cm3} cm³</dd>
+            <dd className="text-[#F1F5F9]">{data.volume_cm3} cm³</dd>
           </div>
         )}
-        <div className="flex justify-between gap-4 text-slate-400">
+        <div className="flex justify-between gap-3 text-[#94A3B8]">
           <dt>Model</dt>
-          <dd className="text-right text-slate-100">
+          <dd className="text-right text-[#F1F5F9]">
             {data.model_name}
-            {data.msd_task_id && (
-              <span className="block text-xs text-slate-500">{data.msd_task_id}</span>
-            )}
+            {data.msd_task_id ? <span className="block text-[10px] text-[#64748B]">{data.msd_task_id}</span> : null}
           </dd>
         </div>
       </dl>
-      <ul className="mt-4 list-inside list-decimal text-xs text-slate-300">
-        {data.required_actions.map((a) => (
-          <li key={a}>{a}</li>
-        ))}
-      </ul>
-      <p className="mt-4 text-xs leading-relaxed text-slate-500">{data.disclaimer}</p>
-    </div>
+      {data.required_actions.length > 0 && (
+        <ol className="mt-2 list-decimal space-y-0.5 pl-4 text-[11px] text-[#94A3B8]">
+          {data.required_actions.map((action) => (
+            <li key={action}>{action}</li>
+          ))}
+        </ol>
+      )}
+      <p className="mt-2 text-[10px] leading-relaxed text-[#64748B]">{data.disclaimer}</p>
+    </section>
   );
 }

@@ -132,6 +132,7 @@ class SegmentationResponse(BaseModel):
     job_id: str
     scan_id: str
     status: str
+    created_at: datetime | None = None
     inference_ms: float | None = None
     device: str
     regions: list[RegionMetrics] = Field(default_factory=list)
@@ -197,3 +198,13 @@ class ScanSummary(BaseModel):
     uploaded_at: datetime
     shape: list[int] | None = None
     voxel_size: list[float] | None = None
+    format: str | None = None
+    application_type: str | None = None
+    last_job_id: str | None = None
+    platform_mode: str | None = None
+    patient_id: str | None = None
+    modality: str | None = None
+    report_generated: bool = False
+    study_date: str | None = None
+    orientation: list[str] | None = None
+    analysis_completed_at: datetime | None = None
