@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
 
@@ -24,6 +24,7 @@ class ModelProfile:
     clinical_grade: bool = False
     msd_task_id: str | None = None
     data_source: str = "legacy"
+    in_channels: int = 1
 
 
 def _postprocess_neuro(pred: np.ndarray) -> np.ndarray:
@@ -133,6 +134,22 @@ def profile_from_msd(spec: MsdTaskSpec) -> ModelProfile:
         clinical_grade=True,
         msd_task_id=spec.task_id,
         data_source="msd_public",
+        in_channels={
+            "Task01_BrainTumour": 4,
+            "Task05_Prostate": 2,
+        }.get(spec.task_id, 1),
+    )
+
+
+def single_channel_variant(profile: ModelProfile) -> ModelProfile:
+    if profile.in_channels <= 1:
+        return profile
+    return replace(
+        profile,
+        model_id=f"{profile.model_id}_single",
+        display_name=f"{profile.display_name} (first sequence)",
+        checkpoint_name=profile.checkpoint_name.removesuffix(".pt") + "_single.pt",
+        in_channels=1,
     )
 
 

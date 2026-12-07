@@ -8,15 +8,19 @@ import numpy as np
 from PIL import Image
 
 
-def load_nifti(path: Path) -> tuple[np.ndarray, dict]:
+def load_nifti(path: Path, preserve_channels: bool = False) -> tuple[np.ndarray, dict]:
     img = nib.load(str(path))
     data = np.asanyarray(img.dataobj, dtype=np.float32)
+    original_shape = data.shape
+    channel_count = 1
     if data.ndim == 4:
-        data = data[..., 0]
+        channel_count = data.shape[3]
+        data = np.moveaxis(data, -1, 0) if preserve_channels else data[..., 0]
     affine = img.affine
     zooms = img.header.get_zooms()[:3]
     meta = {
-        "shape": list(data.shape),
+        "shape": list(original_shape[:3]),
+        "channel_count": channel_count,
         "voxel_size_mm": [float(z) for z in zooms],
         "orientation": [str(axis) for axis in nib.aff2axcodes(affine)],
         "dtype": str(data.dtype),

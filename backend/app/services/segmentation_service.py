@@ -19,6 +19,7 @@ from ml.evaluate import compute_region_metrics
 from ml.inference import load_model, predict_volume_detailed
 from ml.probability_metrics import class_probabilities_from_model
 from ml.region_legend import build_region_legend
+from ml.model_registry import single_channel_variant
 from ml.postprocess_mask import refine_segmentation_mask
 from ml.report import build_text_report
 from app.services.spatial_service import compute_spatial_stats
@@ -51,25 +52,45 @@ def run_segmentation(
 
     meta = load_scan_meta(scan_id)
     nifti_path = Path(meta["nifti_path"])
-    volume, _ = nifti_service.load_nifti(nifti_path)
-
     plan = resolve_inference_plan(application_type, CHECKPOINT_DIR, platform_mode=mode)
     profile = plan["profile"]
     requested_profile = profile_for_application(application_type)
+    volume, _ = nifti_service.load_nifti(
+        nifti_path,
+        preserve_channels=profile.in_channels > 1,
+    )
+    checkpoint_path = plan["checkpoint_path"]
+    if profile.in_channels > 1 and (
+        volume.ndim != 4 or volume.shape[0] != profile.in_channels
+    ):
+        single_profile = single_channel_variant(profile)
+        single_checkpoint = CHECKPOINT_DIR / single_profile.checkpoint_name
+        profile = single_profile
+        if single_checkpoint.is_file():
+            checkpoint_path = single_checkpoint
+        if volume.ndim == 4:
+            volume = volume[:1]
 
     job_id = new_id("job_")
     out = result_dir(job_id)
     out.mkdir(parents=True, exist_ok=True)
 
     device = get_device()
-    checkpoint_path = plan["checkpoint_path"]
     if not checkpoint_path.exists():
         raise SegmentationModelNotReadyError(
             f"No trained weights at `{checkpoint_path.name}`. "
             f"Run: python ml/generate_sample_data.py && python ml/train.py --epochs 15 "
             f"(or train MSD: python ml/train_msd.py --task Task01_BrainTumour)."
         )
-    model, ckpt_meta = load_model(checkpoint_path, device, profile=profile)
+    try:
+        model, ckpt_meta = load_model(checkpoint_path, device, profile=profile)
+    except RuntimeError as exc:
+        if profile.in_channels == 1 and plan["profile"].in_channels > 1:
+            raise SegmentationModelNotReadyError(
+                f"This scan needs a trained single-sequence companion for {plan['profile'].display_name}. "
+                "That checkpoint is not available yet."
+            ) from exc
+        raise
     if ckpt_meta.get("source") == "random_init":
         raise SegmentationModelNotReadyError(
             "Segmentation model is not loaded; train or place checkpoints in ml/checkpoints/."
@@ -87,8 +108,9 @@ def run_segmentation(
     nifti_service.save_nifti_from_array(mask_path, pred.astype(np.uint8), affine=affine)
 
     preview_dir = out / "previews"
+    preview_volume = volume[0] if volume.ndim == 4 else volume
     overlay_names = nifti_service.volume_to_png_slices(
-        volume, preview_dir, prefix="overlay", overlay=pred, max_slices=12
+        preview_volume, preview_dir, prefix="overlay", overlay=pred, max_slices=12
     )
 
     ground_truth_path = meta.get("ground_truth_path")

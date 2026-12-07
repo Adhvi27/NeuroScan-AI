@@ -32,7 +32,7 @@ import {
 } from "@/components/visualization/NiiVueMprViewer";
 
 const layouts: { id: MprLayout; label: string }[] = [
-  { id: "multiplanar", label: "MPR" },
+  { id: "multiplanar", label: "4-up" },
   { id: "axial", label: "Axial" },
   { id: "coronal", label: "Coronal" },
   { id: "sagittal", label: "Sagittal" },
@@ -394,6 +394,7 @@ export function ClinicalWorkspace() {
                 layout={layout}
                 tone="clinical"
                 hideCaption
+                show3DRender
                 height="100%"
                 className="h-full"
                 regionLegend={regionLegend}
@@ -416,6 +417,33 @@ export function ClinicalWorkspace() {
               />
             ) : null}
           </div>
+          {detail?.preview_slices && detail.preview_slices.length > 0 && (
+            <div className="border-t border-white/10 bg-[#17232F] px-2 py-2">
+              <div className="mb-1 flex items-center justify-between">
+                <p className={clinical.label}>MRI volume thumbnails</p>
+                <span className="font-mono text-[10px] text-[#94A3B8]">{sliceIndex + 1} / {sliceTotal}</span>
+              </div>
+              <div className="flex gap-1.5 overflow-x-auto pb-1" role="group" aria-label="MRI slice thumbnails">
+                {detail.preview_slices.map((path, index) => {
+                  const slice = Number(path.match(/_z(\d+)\.png(?:\?|$)/)?.[1] ?? index);
+                  const active = slice === sliceIndex;
+                  return (
+                    <button
+                      key={path}
+                      type="button"
+                      aria-label={`Show axial slice ${slice + 1}`}
+                      aria-pressed={active}
+                      onClick={() => changeSlice(slice)}
+                      className={`shrink-0 border p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22C7A9] ${active ? "border-[#22C7A9]" : "border-white/10 hover:border-[#55A6D9]/70"}`}
+                    >
+                      <img src={absoluteApiUrl(path)} alt="" loading="lazy" className="h-14 w-16 object-contain bg-black" />
+                      <span className="block text-center font-mono text-[9px] text-[#94A3B8]">{slice + 1}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </section>
 
         <aside className="min-h-0 overflow-auto border-t border-white/10 bg-[#17232F] p-3 xl:border-l xl:border-t-0">

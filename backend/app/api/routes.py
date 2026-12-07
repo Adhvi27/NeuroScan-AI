@@ -234,6 +234,11 @@ def get_scan(scan_id: str):
     if summary:
         meta["report_generated"] = summary.report_generated
         meta["analysis_completed_at"] = summary.analysis_completed_at.isoformat() if summary.analysis_completed_at else None
+    preview_dir = scan_dir(scan_id) / "previews"
+    meta["preview_slices"] = [
+        f"/api/scans/{scan_id}/preview/{path.name}"
+        for path in sorted(preview_dir.glob("slice_*.png"))
+    ] if preview_dir.is_dir() else []
     return meta
 
 

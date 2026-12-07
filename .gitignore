@@ -25,6 +25,7 @@ backend/data/uploads/
 backend/data/results/
 backend/data/sample/
 backend/data/msd/
+backend/data/msd_real/
 !backend/data/.gitkeep
 
 # Secrets

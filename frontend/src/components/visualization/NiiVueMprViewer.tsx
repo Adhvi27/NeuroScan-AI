@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { Niivue, SLICE_TYPE } from "@niivue/niivue";
+import { MULTIPLANAR_TYPE, Niivue, SHOW_RENDER, SLICE_TYPE } from "@niivue/niivue";
 import type { RegionLegendEntry } from "@/lib/segmentationRegions";
 
 const SEG_COLORMAP = "neuroscan_braTS";
@@ -70,6 +70,7 @@ type Props = {
   showMri?: boolean;
   tone?: "default" | "clinical";
   hideCaption?: boolean;
+  show3DRender?: boolean;
   onReady?: () => void;
   onLocationChange?: (voxel: number[]) => void;
 };
@@ -86,6 +87,7 @@ export const NiiVueMprViewer = forwardRef<MprViewerHandle, Props>(function NiiVu
     showMri = true,
     tone = "default",
     hideCaption = false,
+    show3DRender = false,
     onReady,
     onLocationChange,
   },
@@ -201,6 +203,9 @@ export const NiiVueMprViewer = forwardRef<MprViewerHandle, Props>(function NiiVu
       show3Dcrosshair: true,
       isResizeCanvas: true,
       multiplanarForceRender: true,
+      multiplanarLayout: show3DRender ? MULTIPLANAR_TYPE.GRID : MULTIPLANAR_TYPE.AUTO,
+      multiplanarEqualSize: show3DRender,
+      multiplanarShowRender: show3DRender ? SHOW_RENDER.ALWAYS : SHOW_RENDER.NEVER,
     });
     nvRef.current = nv;
     const viewerConfig = viewerConfigRef.current;
@@ -256,7 +261,7 @@ export const NiiVueMprViewer = forwardRef<MprViewerHandle, Props>(function NiiVu
       nvRef.current = null;
       baseWindow.current = null;
     };
-  }, [volumeUrl, maskUrl, tone]);
+  }, [volumeUrl, maskUrl, tone, show3DRender]);
 
   useEffect(() => {
     const nv = nvRef.current;
@@ -284,6 +289,14 @@ export const NiiVueMprViewer = forwardRef<MprViewerHandle, Props>(function NiiVu
         style={{ height: frameHeight ?? height }}
       >
         <canvas ref={canvasRef} className="h-full w-full" />
+        {show3DRender && layout === "multiplanar" && !loading && !error && (
+          <div className="pointer-events-none absolute inset-0 grid grid-cols-2 grid-rows-2" aria-hidden="true">
+            <ViewLabel label="AXIAL" />
+            <ViewLabel label="CORONAL" align="right" />
+            <ViewLabel label="SAGITTAL" align="bottom" />
+            <ViewLabel label="3D VOLUME · SEGMENTATION" align="bottom-right" />
+          </div>
+        )}
         {loading && (
           <div
             className={`absolute inset-0 flex items-center justify-center bg-black/70 text-sm ${
@@ -308,3 +321,19 @@ export const NiiVueMprViewer = forwardRef<MprViewerHandle, Props>(function NiiVu
     </div>
   );
 });
+
+function ViewLabel({ label, align = "left" }: { label: string; align?: "left" | "right" | "bottom" | "bottom-right" }) {
+  const position = {
+    left: "items-start justify-start",
+    right: "items-start justify-end",
+    bottom: "items-end justify-start",
+    "bottom-right": "items-end justify-end",
+  }[align];
+  return (
+    <div className={`flex p-2 ${position}`}>
+      <span className="border border-white/10 bg-[#101820]/85 px-1.5 py-1 text-[9px] font-semibold tracking-[0.12em] text-[#CBD5E1]">
+        {label}
+      </span>
+    </div>
+  );
+}

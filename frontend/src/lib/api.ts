@@ -254,6 +254,7 @@ export type ScanSummary = {
 
 export type ScanDetail = ScanSummary & {
   voxel_size_mm?: number[] | null;
+  preview_slices?: string[];
   series_uid?: string;
   slice_count?: number;
   size_bytes?: number;

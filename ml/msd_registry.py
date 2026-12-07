@@ -4,57 +4,68 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-# Official MSD release base (user must accept MSD terms when downloading)
-MSD_RELEASE_BASE = "https://msd.csail.mit.edu/releases"
+# Public MSD release mirrored for MONAI. Keep downloaded data separate from the
+# repository's small synthetic fixtures.
+MSD_RELEASE_BASE = "https://msd-for-monai.s3-us-west-2.amazonaws.com"
 
 MSD_TASKS: dict[str, dict] = {
     "Task01_BrainTumour": {
         "organ": "Brain tumour",
+        "modality": "MRI",
         "out_channels": 4,
-        "regions": {1: "Necrotic core", 2: "Edema", 3: "Enhancing tumour"},
+        "regions": {1: "Edema", 2: "Non-enhancing tumor", 3: "Enhancing tumor"},
     },
     "Task02_Heart": {
         "organ": "Heart",
+        "modality": "MRI",
         "out_channels": 2,
         "regions": {1: "Left atrium"},
     },
     "Task03_Liver": {
         "organ": "Liver",
-        "out_channels": 2,
-        "regions": {1: "Liver"},
+        "modality": "CT",
+        "out_channels": 3,
+        "regions": {1: "Liver", 2: "Liver tumor"},
     },
     "Task04_Hippocampus": {
         "organ": "Hippocampus",
-        "out_channels": 2,
-        "regions": {1: "Hippocampus"},
+        "modality": "MRI",
+        "out_channels": 3,
+        "regions": {1: "Anterior hippocampus", 2: "Posterior hippocampus"},
     },
     "Task05_Prostate": {
         "organ": "Prostate",
-        "out_channels": 2,
-        "regions": {1: "Prostate peripheral zone"},
+        "modality": "MRI",
+        "out_channels": 3,
+        "regions": {1: "Prostate peripheral zone", 2: "Prostate central gland"},
     },
     "Task06_Lung": {
         "organ": "Lung",
+        "modality": "CT",
         "out_channels": 2,
         "regions": {1: "Lung cancer / nodule"},
     },
     "Task07_Pancreas": {
         "organ": "Pancreas",
-        "out_channels": 2,
-        "regions": {1: "Pancreas"},
+        "modality": "CT",
+        "out_channels": 3,
+        "regions": {1: "Pancreas", 2: "Pancreatic tumor"},
     },
     "Task08_HepaticVessel": {
         "organ": "Hepatic vessel",
-        "out_channels": 2,
-        "regions": {1: "Hepatic vessel"},
+        "modality": "CT",
+        "out_channels": 3,
+        "regions": {1: "Hepatic vessel", 2: "Hepatic tumor"},
     },
     "Task09_Spleen": {
         "organ": "Spleen",
+        "modality": "CT",
         "out_channels": 2,
         "regions": {1: "Spleen"},
     },
     "Task10_Colon": {
         "organ": "Colon",
+        "modality": "CT",
         "out_channels": 2,
         "regions": {1: "Colon cancer primaries"},
     },
@@ -70,6 +81,7 @@ class MsdTaskSpec:
     out_channels: int
     region_names: dict[int, str]
     anatomy_mode: str
+    modality: str
 
 
 def _spec(task_id: str, anatomy_mode: str = "body") -> MsdTaskSpec:
@@ -84,6 +96,7 @@ def _spec(task_id: str, anatomy_mode: str = "body") -> MsdTaskSpec:
         out_channels=meta["out_channels"],
         region_names=dict(meta["regions"]),
         anatomy_mode=anatomy_mode,
+        modality=meta["modality"],
     )
 
 
