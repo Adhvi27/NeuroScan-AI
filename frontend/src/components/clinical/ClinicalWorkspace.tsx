@@ -6,6 +6,8 @@ import {
   Hand,
   Maximize2,
   Minimize2,
+  Pause,
+  Play,
   RotateCcw,
   ZoomIn,
   ZoomOut,
@@ -55,10 +57,11 @@ export function ClinicalWorkspace() {
   const [brightness, setBrightness] = useState(0);
   const [contrast, setContrast] = useState(1);
   const [showMri, setShowMri] = useState(true);
-  const [analysisView, setAnalysisView] = useState<"original" | "mask" | "overlay">("original");
+  const [analysisView, setAnalysisView] = useState<"original" | "mask" | "overlay">("overlay");
   const [overlayOpacity, setOverlayOpacity] = useState(0.65);
   const [sliceIndex, setSliceIndex] = useState(0);
   const [sliceTotal, setSliceTotal] = useState(1);
+  const [playing, setPlaying] = useState(false);
   const [visibleLabels, setVisibleLabels] = useState<Record<number, boolean>>({});
   const [voxel, setVoxel] = useState<string>("—");
   const [fullscreen, setFullscreen] = useState(false);
@@ -123,6 +126,23 @@ export function ClinicalWorkspace() {
   const detected =
     analysis?.regions.filter((region) => (region.label_id ?? 0) !== 0 && region.volume_voxels > 0) ?? [];
 
+  useEffect(() => {
+    if (!playing) return;
+    const timer = window.setInterval(() => {
+      const current = viewerRef.current?.getSliceInfo();
+      const index = current?.index ?? sliceIndex;
+      const total = current?.total ?? sliceTotal;
+      if (index >= total - 1) {
+        setPlaying(false);
+        return;
+      }
+      const next = index + 1;
+      viewerRef.current?.setSlice(next);
+      setSliceIndex(next);
+    }, 180);
+    return () => window.clearInterval(timer);
+  }, [playing, sliceIndex, sliceTotal]);
+
   const applyWindow = (nextBrightness: number, nextContrast: number) => {
     setBrightness(nextBrightness);
     setContrast(nextContrast);
@@ -130,8 +150,9 @@ export function ClinicalWorkspace() {
   };
 
   const changeSlice = (index: number) => {
-    viewerRef.current?.setSlice(index);
-    setSliceIndex(index);
+    const next = Math.max(0, Math.min(sliceTotal - 1, Math.round(index)));
+    viewerRef.current?.setSlice(next);
+    setSliceIndex(next);
     syncVoxel();
   };
 
@@ -196,50 +217,18 @@ export function ClinicalWorkspace() {
   }
 
   return (
-    <div className="flex h-full min-h-[720px] flex-col xl:min-h-0">
-      <div className="grid min-h-0 flex-1 xl:grid-cols-[220px_minmax(0,1fr)_300px]">
-        <aside className="border-b border-white/10 bg-[#17232F] p-3 xl:border-b-0 xl:border-r">
-          <p className={clinical.label}>Patient study</p>
-          {detailLoading && (
-            <p className="mt-3 text-xs text-[#94A3B8]" role="status">
-              Loading study…
-            </p>
-          )}
-          {detailError && (
-            <p className="mt-3 text-xs text-red-200" role="alert">
-              {detailError}
-            </p>
-          )}
-          <dl className="mt-3 space-y-2 text-xs">
-            <Info label="Patient ID" value={detail?.patient_id || "—"} />
-            <Info label="Study ID" value={scanId} />
-            <Info label="Modality" value={detail?.modality || "Not recorded"} />
-            <Info label="File format" value={detail?.format?.toUpperCase() || "—"} />
-            <Info
-              label="Scan date"
-              value={
-                detail?.study_date && /^\d{8}$/.test(detail.study_date)
-                  ? `${detail.study_date.slice(0, 4)}-${detail.study_date.slice(4, 6)}-${detail.study_date.slice(6, 8)}`
-                  : detail?.uploaded_at && !Number.isNaN(new Date(detail.uploaded_at).getTime())
-                    ? new Date(detail.uploaded_at).toLocaleString()
-                    : "—"
-              }
-            />
-            <Info label="Application" value={detail?.application_type || applicationType} />
-            <Info label="Matrix" value={detail?.shape ? detail.shape.join(" × ") : "—"} />
-            <Info label="Voxel spacing" value={detail?.voxel_size_mm ? `${detail.voxel_size_mm.map((n) => `${n} mm`).join(" × ")}` : "—"} />
-            <Info label="Orientation" value={detail?.orientation?.join(" · ") || "Not recorded"} />
-            {detail?.slice_count != null && <Info label="DICOM slices" value={String(detail.slice_count)} />}
-          </dl>
-          <div className="mt-4">
-            <p className={clinical.label}>Clinical history</p>
-            <p className="mt-1 text-xs leading-relaxed text-[#94A3B8]">
-              {detail?.clinical_history?.trim() || "Not recorded in study metadata."}
-            </p>
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="grid min-h-0 flex-1 xl:grid-cols-[minmax(0,1fr)_248px]">
+        <section ref={stageRef} className="flex min-h-[460px] min-w-0 flex-col bg-[#101820] xl:min-h-0">
+          <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-1 border-b border-white/10 bg-[#101820] px-3 py-1.5 text-[10px]">
+            <span className="text-[#94A3B8]">PATIENT <b className="ml-1 font-medium text-[#F1F5F9]">{detail?.patient_id || "—"}</b></span>
+            <span className="text-[#94A3B8]">STUDY <b className="ml-1 font-mono font-medium text-[#F1F5F9]">{scanId}</b></span>
+            <span className="text-[#94A3B8]">MODALITY <b className="ml-1 font-medium text-[#F1F5F9]">{detail?.modality || detail?.format?.toUpperCase() || "Not recorded"}</b></span>
+            <span className="text-[#94A3B8]">DATE <b className="ml-1 font-medium text-[#F1F5F9]">{detail?.study_date && /^\d{8}$/.test(detail.study_date) ? `${detail.study_date.slice(0, 4)}-${detail.study_date.slice(4, 6)}-${detail.study_date.slice(6, 8)}` : detail?.uploaded_at ? new Date(detail.uploaded_at).toLocaleDateString() : "—"}</b></span>
+            {detailLoading && <span className="text-[#55A6D9]" role="status">Loading study…</span>}
+            {detailError && <span className="text-red-200" role="alert">{detailError}</span>}
+            {detail?.clinical_history?.trim() && <span className="min-w-0 flex-1 truncate text-[#94A3B8]" title={detail.clinical_history}>HISTORY <b className="font-normal text-[#F1F5F9]">{detail.clinical_history}</b></span>}
           </div>
-        </aside>
-
-        <section ref={stageRef} className="flex min-h-[420px] min-w-0 flex-col bg-[#101820] xl:min-h-0">
           <div className="flex flex-wrap items-center gap-1 border-b border-white/10 bg-[#17232F] px-2 py-1.5">
             {layouts.map((item) => (
               <button
@@ -327,20 +316,7 @@ export function ClinicalWorkspace() {
             </IconButton>
           </div>
           <div className="flex flex-wrap items-center gap-3 border-b border-white/10 px-3 py-1.5 text-[11px] text-[#94A3B8]">
-            <label className="flex min-w-48 flex-1 items-center gap-2">
-              Slice
-              <input
-                type="range"
-                min={0}
-                max={Math.max(0, sliceTotal - 1)}
-                value={Math.min(sliceIndex, Math.max(0, sliceTotal - 1))}
-                aria-label="MRI slice position"
-                aria-valuetext={`Slice ${sliceIndex + 1} of ${sliceTotal}`}
-                onChange={(event) => changeSlice(Number(event.target.value))}
-                className="min-w-20 flex-1 accent-[#22C7A9]"
-              />
-              <span className="whitespace-nowrap font-mono">{sliceIndex + 1}/{sliceTotal}</span>
-            </label>
+            <span className={clinical.label}>Window / level</span>
             {analysis && (
               <label className="flex items-center gap-2">
                 Overlay opacity
@@ -405,20 +381,48 @@ export function ClinicalWorkspace() {
                   viewerRef.current?.setOverlayOpacity(overlayOpacity);
                   const info = viewerRef.current?.getSliceInfo();
                   if (info) {
-                    setSliceIndex(info.index);
                     setSliceTotal(info.total);
+                    const initialSlice = Math.max(0, Math.min(info.total - 1, info.index));
+                    viewerRef.current?.setSlice(initialSlice);
+                    setSliceIndex(initialSlice);
                   }
                 }}
                 onLocationChange={(point) => {
                   const info = viewerRef.current?.getSliceInfo();
-                  if (info) setSliceIndex(info.index);
+                  if (info) {
+                    setSliceTotal(info.total);
+                    setSliceIndex(Math.max(0, Math.min(info.total - 1, info.index)));
+                  }
                   setVoxel(point.map((value) => Math.round(value)).join(", "));
                 }}
               />
             ) : null}
           </div>
+          <div className="border-t border-white/10 bg-[#17232F] px-2 py-1.5">
+            <div className="flex items-center gap-2">
+              <p className={`${clinical.label} shrink-0`}>Slice timeline</p>
+              <button type="button" className={clinical.btnQuiet} aria-label="Previous slice" onClick={() => changeSlice(Math.max(0, sliceIndex - 1))}>‹</button>
+              <button type="button" className={clinical.btnQuiet} aria-label={playing ? "Pause slice playback" : "Play slice playback"} onClick={() => setPlaying((value) => !value)}>
+                {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+              </button>
+              <button type="button" className={clinical.btnQuiet} aria-label="Next slice" onClick={() => changeSlice(Math.min(sliceTotal - 1, sliceIndex + 1))}>›</button>
+              <span className="ml-auto whitespace-nowrap font-mono text-[10px] text-[#94A3B8]">{sliceIndex + 1} / {sliceTotal}</span>
+            </div>
+            <div className="relative mt-1 h-8 border-x border-white/10 bg-[#101820]" style={{ backgroundImage: "repeating-linear-gradient(to right, transparent 0, transparent 19px, rgba(148,163,184,.16) 20px)" }}>
+              <input
+                type="range"
+                min={0}
+                max={Math.max(0, sliceTotal - 1)}
+                value={Math.min(sliceIndex, Math.max(0, sliceTotal - 1))}
+                aria-label="MRI slice timeline"
+                aria-valuetext={`Slice ${sliceIndex + 1} of ${sliceTotal}`}
+                onChange={(event) => changeSlice(Number(event.target.value))}
+                className="relative z-10 h-full w-full cursor-pointer accent-[#22C7A9]"
+              />
+            </div>
+          </div>
           {detail?.preview_slices && detail.preview_slices.length > 0 && (
-            <div className="border-t border-white/10 bg-[#17232F] px-2 py-2">
+            <div className="border-t border-white/10 bg-[#101820] px-2 py-1.5">
               <div className="mb-1 flex items-center justify-between">
                 <p className={clinical.label}>MRI volume thumbnails</p>
                 <span className="font-mono text-[10px] text-[#94A3B8]">{sliceIndex + 1} / {sliceTotal}</span>
@@ -436,7 +440,7 @@ export function ClinicalWorkspace() {
                       onClick={() => changeSlice(slice)}
                       className={`shrink-0 border p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22C7A9] ${active ? "border-[#22C7A9]" : "border-white/10 hover:border-[#55A6D9]/70"}`}
                     >
-                      <img src={absoluteApiUrl(path)} alt="" loading="lazy" className="h-14 w-16 object-contain bg-black" />
+                      <img src={absoluteApiUrl(path)} alt="" loading="lazy" className="h-12 w-16 object-contain bg-black" />
                       <span className="block text-center font-mono text-[9px] text-[#94A3B8]">{slice + 1}</span>
                     </button>
                   );
@@ -446,9 +450,9 @@ export function ClinicalWorkspace() {
           )}
         </section>
 
-        <aside className="min-h-0 overflow-auto border-t border-white/10 bg-[#17232F] p-3 xl:border-l xl:border-t-0">
+        <aside className="min-h-0 overflow-auto border-t border-white/10 bg-[#101820] p-2.5 xl:border-l xl:border-t-0">
           <div className="flex items-center justify-between gap-2">
-            <p className={clinical.label}>AI analysis</p>
+            <p className={clinical.label}>Annotations</p>
             <StatusBadge
               label={running ? "Processing" : analysis ? analysis.status || "Completed" : "Not run"}
               tone={running ? "active" : analysis ? "done" : "idle"}
@@ -458,7 +462,7 @@ export function ClinicalWorkspace() {
             {running ? "Running analysis…" : analysis ? "Re-run analysis" : "Run analysis"}
           </button>
           <section className="mt-3 border border-white/10 bg-[#1D2B38] p-2.5">
-            <p className={clinical.label}>Analysis timeline</p>
+            <p className={clinical.label}>Analysis status</p>
             <ol className="mt-2 space-y-2 text-[11px]">
               <li className="flex justify-between gap-2"><span className="text-[#94A3B8]">Study stored</span><time className="text-right text-[#F1F5F9]">{detail?.uploaded_at ? new Date(detail.uploaded_at).toLocaleString() : "Timestamp unavailable"}</time></li>
               <li className="flex justify-between gap-2"><span className="text-[#94A3B8]">Analysis</span><span className="text-right text-[#F1F5F9]">{running ? "Processing" : analysis ? `Completed${detail?.analysis_completed_at ? ` · ${new Date(detail.analysis_completed_at).toLocaleString()}` : ""}` : "Not run"}</span></li>
@@ -478,6 +482,7 @@ export function ClinicalWorkspace() {
           )}
           {analysis && (
             <div className="mt-3 space-y-3">
+              <p className="text-[10px] font-medium uppercase tracking-[0.12em] text-[#55A6D9]">AI generated · review required</p>
               <dl className="space-y-1.5 text-xs">
                 <Info label="Model" value={analysis.model_name || analysis.model_id || "—"} />
                 <Info label="Checkpoint" value={analysis.checkpoint || "—"} />
@@ -571,6 +576,18 @@ export function ClinicalWorkspace() {
               </button>
             </div>
           )}
+          <details className="mt-3 border border-white/10 bg-[#17232F] p-2">
+            <summary className="cursor-pointer text-[10px] font-semibold uppercase tracking-[0.12em] text-[#94A3B8]">Study details</summary>
+            <dl className="mt-2 space-y-2 text-xs">
+              <Info label="File format" value={detail?.format?.toUpperCase() || "—"} />
+              <Info label="Application" value={detail?.application_type || applicationType} />
+              <Info label="Matrix" value={detail?.shape ? detail.shape.join(" × ") : "—"} />
+              <Info label="Voxel spacing" value={detail?.voxel_size_mm ? detail.voxel_size_mm.map((n) => `${n} mm`).join(" × ") : "—"} />
+              <Info label="Orientation" value={detail?.orientation?.join(" · ") || "Not recorded"} />
+              {detail?.slice_count != null && <Info label="DICOM slices" value={String(detail.slice_count)} />}
+              <div><dt className="text-[10px] uppercase tracking-[0.12em] text-[#64748B]">Clinical history</dt><dd className="mt-0.5 text-[#F1F5F9]">{detail?.clinical_history?.trim() || "Not recorded in study metadata."}</dd></div>
+            </dl>
+          </details>
         </aside>
       </div>
     </div>

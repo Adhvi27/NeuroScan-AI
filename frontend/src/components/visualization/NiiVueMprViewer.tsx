@@ -25,6 +25,14 @@ function applySegmentationColormap(nv: Niivue, legend: RegionLegendEntry[], visi
     labels.push(entry?.short_name ?? `Label ${id}`);
   }
 
+  // Niivue's discrete label maps reserve index 255 as the terminal entry.
+  R.push(0);
+  G.push(0);
+  B.push(0);
+  A.push(0);
+  I.push(255);
+  labels.push("Reserved");
+
   nv.addColormap(SEG_COLORMAP, { R, G, B, A, I, labels });
   if (nv.volumes.length > 1) {
     nv.volumes[1].colormap = SEG_COLORMAP;
@@ -203,7 +211,7 @@ export const NiiVueMprViewer = forwardRef<MprViewerHandle, Props>(function NiiVu
       show3Dcrosshair: true,
       isResizeCanvas: true,
       multiplanarForceRender: true,
-      multiplanarLayout: show3DRender ? MULTIPLANAR_TYPE.GRID : MULTIPLANAR_TYPE.AUTO,
+      multiplanarLayout: show3DRender ? MULTIPLANAR_TYPE.ROW : MULTIPLANAR_TYPE.AUTO,
       multiplanarEqualSize: show3DRender,
       multiplanarShowRender: show3DRender ? SHOW_RENDER.ALWAYS : SHOW_RENDER.NEVER,
     });
