@@ -7,6 +7,7 @@ import re
 import shutil
 import sys
 import tarfile
+import time
 import urllib.request
 from pathlib import Path
 
@@ -32,53 +33,80 @@ def download_task(task_id: str, out_root: Path) -> Path:
     staging = out_root / f".{task_id}.extracting"
     print(f"Downloading {url} (large public dataset)…", flush=True)
 
+    total = 0
+    stalled_attempts = 0
     try:
-        existing_size = tar_path.stat().st_size if tar_path.exists() else 0
-        request = urllib.request.Request(
-            url,
-            headers={"Range": f"bytes={existing_size}-"} if existing_size else {},
-        )
-        try:
-            response = urllib.request.urlopen(request, timeout=60)
-        except urllib.error.HTTPError as exc:
-            if not existing_size or exc.code != 416:
-                raise
-            tar_path.unlink(missing_ok=True)
-            existing_size = 0
-            response = urllib.request.urlopen(url, timeout=60)
+        while not total or tar_path.stat().st_size < total:
+            existing_size = tar_path.stat().st_size if tar_path.exists() else 0
+            request = urllib.request.Request(
+                url,
+                headers={"Range": f"bytes={existing_size}-"} if existing_size else {},
+            )
+            try:
+                response = urllib.request.urlopen(request, timeout=60)
+            except urllib.error.HTTPError as exc:
+                if not existing_size or exc.code != 416:
+                    raise
+                tar_path.unlink(missing_ok=True)
+                total = 0
+                continue
 
-        with response:
-            append = existing_size > 0 and getattr(response, "status", 200) == 206
-            downloaded = existing_size if append else 0
-            content_range = response.headers.get("Content-Range", "")
-            range_match = re.fullmatch(r"bytes\s+\d+-\d+/(\d+|\*)", content_range)
-            expected_size = (
-                int(range_match.group(1))
-                if range_match and range_match.group(1) != "*"
-                else downloaded + int(response.headers.get("Content-Length", "0"))
-            )
-            total = expected_size
-            mode = "ab" if append else "wb"
-            if append:
-                print(f"Resuming at {downloaded / 1e9:.2f} GB", flush=True)
-            with tar_path.open(mode) as output:
-                last_reported = downloaded
-                while chunk := response.read(4 * 1024 * 1024):
-                    output.write(chunk)
-                    downloaded += len(chunk)
-                    if downloaded == total or downloaded - last_reported >= 100_000_000:
-                        total_text = f"{total / 1e9:.2f}" if total else "?"
-                        print(f"Downloaded {downloaded / 1e9:.2f}/{total_text} GB", flush=True)
-                        last_reported = downloaded
-                output.flush()
-        if expected_size and downloaded != expected_size:
-            raise IOError(
-                f"Incomplete dataset archive: received {downloaded} of {expected_size} bytes; "
-                "the partial file is retained for a later resume."
-            )
+            before = existing_size
+            with response:
+                partial = existing_size > 0 and getattr(response, "status", 200) == 206
+                content_range = response.headers.get("Content-Range", "")
+                range_match = re.fullmatch(r"bytes\s+(\d+)-(\d+)/(\d+|\*)", content_range)
+                if partial and range_match:
+                    range_start, range_end = int(range_match.group(1)), int(range_match.group(2))
+                    if range_start != existing_size:
+                        raise IOError(f"Server resumed at byte {range_start}, expected {existing_size}")
+                    if range_match.group(3) != "*":
+                        response_total = int(range_match.group(3))
+                        if total and response_total != total:
+                            raise IOError(f"Dataset size changed from {total} to {response_total} bytes")
+                        total = response_total
+                else:
+                    if existing_size and not partial:
+                        print("Server does not support range resume; restarting this archive transfer.", flush=True)
+                    existing_size = 0
+                    range_end = -1
+                    tar_length = int(response.headers.get("Content-Length", "0"))
+                    if tar_length:
+                        total = tar_length
+
+                mode = "ab" if partial else "wb"
+                downloaded = existing_size
+                if partial and range_match:
+                    print(f"Resuming at {downloaded / 1e9:.2f} GB", flush=True)
+                with tar_path.open(mode) as output:
+                    last_reported = downloaded
+                    while chunk := response.read(4 * 1024 * 1024):
+                        output.write(chunk)
+                        downloaded += len(chunk)
+                        if downloaded - last_reported >= 100_000_000:
+                            total_text = f"{total / 1e9:.2f}" if total else "?"
+                            print(f"Downloaded {downloaded / 1e9:.2f}/{total_text} GB", flush=True)
+                            last_reported = downloaded
+                    output.flush()
+            if total and tar_path.stat().st_size >= total:
+                break
+            after = tar_path.stat().st_size if tar_path.exists() else 0
+            if after > before:
+                stalled_attempts = 0
+                print(f"Transfer segment ended at {after / 1e9:.2f} GB; resuming…", flush=True)
+                continue
+            stalled_attempts += 1
+            if stalled_attempts >= 8:
+                raise IOError(f"MSD download stalled at {after} bytes; partial archive retained for resume")
+            time.sleep(min(stalled_attempts * 2, 10))
     except Exception:
         print(f"Download stopped; keeping partial archive for resume: {tar_path}", flush=True)
         raise
+    if total and tar_path.stat().st_size != total:
+        raise IOError(
+            f"Incomplete dataset archive: received {tar_path.stat().st_size} of {total} bytes; "
+            "the partial file is retained for a later resume."
+        )
     print("Extracting and validating archive…", flush=True)
     shutil.rmtree(staging, ignore_errors=True)
     staging.mkdir(parents=True)
