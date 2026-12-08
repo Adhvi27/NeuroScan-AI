@@ -50,6 +50,21 @@ def download_task(task_id: str, out_root: Path) -> Path:
                 tar_path.unlink(missing_ok=True)
                 total = 0
                 continue
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                stalled_attempts += 1
+                if stalled_attempts >= 8:
+                    raise IOError(
+                        f"MSD download could not reconnect at byte {existing_size}; "
+                        "partial archive retained for resume."
+                    ) from exc
+                delay = min(stalled_attempts * 3, 15)
+                print(
+                    f"Temporary connection failure at {existing_size / 1e9:.2f} GB; "
+                    f"retrying in {delay}s ({stalled_attempts}/8).",
+                    flush=True,
+                )
+                time.sleep(delay)
+                continue
 
             before = existing_size
             with response:
