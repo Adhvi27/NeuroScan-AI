@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import shutil
 import sys
 import tarfile
@@ -49,7 +50,14 @@ def download_task(task_id: str, out_root: Path) -> Path:
         with response:
             append = existing_size > 0 and getattr(response, "status", 200) == 206
             downloaded = existing_size if append else 0
-            total = downloaded + int(response.headers.get("Content-Length", "0"))
+            content_range = response.headers.get("Content-Range", "")
+            range_match = re.fullmatch(r"bytes\s+\d+-\d+/(\d+|\*)", content_range)
+            expected_size = (
+                int(range_match.group(1))
+                if range_match and range_match.group(1) != "*"
+                else downloaded + int(response.headers.get("Content-Length", "0"))
+            )
+            total = expected_size
             mode = "ab" if append else "wb"
             if append:
                 print(f"Resuming at {downloaded / 1e9:.2f} GB", flush=True)
@@ -62,6 +70,12 @@ def download_task(task_id: str, out_root: Path) -> Path:
                         total_text = f"{total / 1e9:.2f}" if total else "?"
                         print(f"Downloaded {downloaded / 1e9:.2f}/{total_text} GB", flush=True)
                         last_reported = downloaded
+                output.flush()
+        if expected_size and downloaded != expected_size:
+            raise IOError(
+                f"Incomplete dataset archive: received {downloaded} of {expected_size} bytes; "
+                "the partial file is retained for a later resume."
+            )
     except Exception:
         print(f"Download stopped; keeping partial archive for resume: {tar_path}", flush=True)
         raise
@@ -93,8 +107,8 @@ def download_task(task_id: str, out_root: Path) -> Path:
             shutil.rmtree(dest_dir)
         shutil.move(str(extracted), str(dest_dir))
     finally:
-        tar_path.unlink(missing_ok=True)
         shutil.rmtree(staging, ignore_errors=True)
+    tar_path.unlink(missing_ok=True)
     print(f"Ready: {dest_dir}")
     return dest_dir
 
