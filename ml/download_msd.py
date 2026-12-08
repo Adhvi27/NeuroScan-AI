@@ -32,19 +32,38 @@ def download_task(task_id: str, out_root: Path) -> Path:
     print(f"Downloading {url} (large public dataset)…", flush=True)
 
     try:
-        with urllib.request.urlopen(url, timeout=60) as response, tar_path.open("wb") as output:
-            total = int(response.headers.get("Content-Length", "0"))
-            downloaded = 0
-            last_reported = 0
-            while chunk := response.read(4 * 1024 * 1024):
-                output.write(chunk)
-                downloaded += len(chunk)
-                if downloaded == total or downloaded - last_reported >= 100_000_000:
-                    total_text = f"{total / 1e9:.2f}" if total else "?"
-                    print(f"Downloaded {downloaded / 1e9:.2f}/{total_text} GB", flush=True)
-                    last_reported = downloaded
+        existing_size = tar_path.stat().st_size if tar_path.exists() else 0
+        request = urllib.request.Request(
+            url,
+            headers={"Range": f"bytes={existing_size}-"} if existing_size else {},
+        )
+        try:
+            response = urllib.request.urlopen(request, timeout=60)
+        except urllib.error.HTTPError as exc:
+            if not existing_size or exc.code != 416:
+                raise
+            tar_path.unlink(missing_ok=True)
+            existing_size = 0
+            response = urllib.request.urlopen(url, timeout=60)
+
+        with response:
+            append = existing_size > 0 and getattr(response, "status", 200) == 206
+            downloaded = existing_size if append else 0
+            total = downloaded + int(response.headers.get("Content-Length", "0"))
+            mode = "ab" if append else "wb"
+            if append:
+                print(f"Resuming at {downloaded / 1e9:.2f} GB", flush=True)
+            with tar_path.open(mode) as output:
+                last_reported = downloaded
+                while chunk := response.read(4 * 1024 * 1024):
+                    output.write(chunk)
+                    downloaded += len(chunk)
+                    if downloaded == total or downloaded - last_reported >= 100_000_000:
+                        total_text = f"{total / 1e9:.2f}" if total else "?"
+                        print(f"Downloaded {downloaded / 1e9:.2f}/{total_text} GB", flush=True)
+                        last_reported = downloaded
     except Exception:
-        tar_path.unlink(missing_ok=True)
+        print(f"Download stopped; keeping partial archive for resume: {tar_path}", flush=True)
         raise
     print("Extracting and validating archive…", flush=True)
     shutil.rmtree(staging, ignore_errors=True)
