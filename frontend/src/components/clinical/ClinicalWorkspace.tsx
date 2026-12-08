@@ -63,6 +63,7 @@ export function ClinicalWorkspace() {
   const [sliceTotal, setSliceTotal] = useState(1);
   const [playing, setPlaying] = useState(false);
   const [visibleLabels, setVisibleLabels] = useState<Record<number, boolean>>({});
+  const [redTumorHighlight, setRedTumorHighlight] = useState(false);
   const [voxel, setVoxel] = useState<string>("—");
   const [fullscreen, setFullscreen] = useState(false);
 
@@ -111,10 +112,21 @@ export function ClinicalWorkspace() {
     return [];
   }, [analysis]);
 
+  const tumorHighlightLabels = useMemo(
+    () => regionLegend
+      .filter((entry) => entry.label_id > 0 && (entry.kind === "tumor_subregion" || /tumou?r|edema|necrosis|lesion/i.test(`${entry.name} ${entry.short_name}`)))
+      .map((entry) => entry.label_id),
+    [regionLegend],
+  );
+
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initialize overlay visibility when model output changes.
-    if (regionLegend.length) setVisibleLabels(defaultVisibleLabels(regionLegend));
-  }, [analysis?.job_id, regionLegend]);
+    if (analysis?.job_id && regionLegend.length) {
+      setVisibleLabels(defaultVisibleLabels(regionLegend));
+      setRedTumorHighlight(tumorHighlightLabels.length > 0);
+      setAnalysisView("overlay");
+    }
+  }, [analysis?.job_id, regionLegend, tumorHighlightLabels]);
 
   const volumeUrl = scanId ? absoluteApiUrl(analysis?.volume_url || `/api/scans/${scanId}/volume`) : undefined;
   const maskUrl = analysis?.mask_url ? absoluteApiUrl(analysis.mask_url) : undefined;
@@ -375,10 +387,14 @@ export function ClinicalWorkspace() {
                 className="h-full"
                 regionLegend={regionLegend}
                 visibleLabels={visibleLabels}
+                tumorHighlightLabels={tumorHighlightLabels}
+                showTumorHighlight={redTumorHighlight}
+                overlayOpacity={overlayOpacity}
                 showMri={analysisView === "mask" ? false : showMri}
                 maskUrl={analysisView === "original" ? undefined : maskUrl}
                 onReady={() => {
                   viewerRef.current?.setOverlayOpacity(overlayOpacity);
+                  viewerRef.current?.setTumorHighlight(redTumorHighlight);
                   const info = viewerRef.current?.getSliceInfo();
                   if (info) {
                     setSliceTotal(info.total);
@@ -536,6 +552,22 @@ export function ClinicalWorkspace() {
               {regionLegend.length > 0 && (
                 <div>
                   <p className={clinical.label}>Segmentation overlay</p>
+                  {tumorHighlightLabels.length > 0 && (
+                    <label className="mt-1 flex items-center gap-2 text-xs text-[#F1F5F9]">
+                      <input
+                        type="checkbox"
+                        checked={redTumorHighlight}
+                        onChange={(event) => {
+                          const enabled = event.target.checked;
+                          setRedTumorHighlight(enabled);
+                          if (enabled && analysisView === "original") setAnalysisView("overlay");
+                          viewerRef.current?.setTumorHighlight(enabled);
+                        }}
+                      />
+                      <span className="inline-block h-2.5 w-2.5 bg-red-500" aria-hidden="true" />
+                      Tumor areas (red highlight)
+                    </label>
+                  )}
                   <label className="mt-1 flex items-center gap-2 text-xs text-[#F1F5F9]">
                     <input type="checkbox" checked={showMri} onChange={(event) => setShowMri(event.target.checked)} />
                     MRI underlay

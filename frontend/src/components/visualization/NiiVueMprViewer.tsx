@@ -2,41 +2,50 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "re
 import { MULTIPLANAR_TYPE, Niivue, SHOW_RENDER, SLICE_TYPE } from "@niivue/niivue";
 import type { RegionLegendEntry } from "@/lib/segmentationRegions";
 
-const SEG_COLORMAP = "neuroscan_braTS";
+const RED_TUMOR = [239, 68, 68] as const;
+const SEG_COLORMAP = "neuroscan_clinical_regions";
 
-function applySegmentationColormap(nv: Niivue, legend: RegionLegendEntry[], visibleLabels: Record<number, boolean>) {
+function buildLabelMap(
+  legend: RegionLegendEntry[],
+  visibleLabels: Record<number, boolean>,
+  redLabels?: number[],
+) {
   const maxLabel = Math.max(3, ...legend.map((e) => e.label_id));
-  const R: number[] = [0];
-  const G: number[] = [0];
-  const B: number[] = [0];
-  const A: number[] = [0];
-  const I: number[] = [0];
-  const labels: string[] = ["Background"];
+  const R: number[] = [];
+  const G: number[] = [];
+  const B: number[] = [];
+  const A: number[] = [];
+  const I: number[] = [];
 
-  for (let id = 1; id <= maxLabel; id++) {
-    const entry = legend.find((e) => e.label_id === id);
-    const rgb = entry?.color_rgb ?? [200, 160, 80];
-    const show = visibleLabels[id] !== false;
+  // The mask is a scalar NIfTI (0 = background, positive integers = labels).
+  // Its display window is 0.5..maxLabel+0.5, so map each class to the matching
+  // normalized intensity band. Keep LUT entry zero transparent for background.
+  for (let index = 0; index < 256; index++) {
+    const id = index === 0 ? 0 : Math.min(maxLabel, Math.max(1, Math.round(0.5 + (index / 255) * maxLabel)));
+    const entry = legend.find((item) => item.label_id === id);
+    const isRedHighlight = redLabels?.includes(id) ?? false;
+    const rgb = isRedHighlight ? RED_TUMOR : entry?.color_rgb ?? [200, 160, 80];
+    const show = id > 0 && visibleLabels[id] !== false && (!redLabels || isRedHighlight);
     R.push(rgb[0]);
     G.push(rgb[1]);
     B.push(rgb[2]);
     A.push(show ? 255 : 0);
-    I.push(id);
-    labels.push(entry?.short_name ?? `Label ${id}`);
+    I.push(index);
   }
 
-  // Niivue's discrete label maps reserve index 255 as the terminal entry.
-  R.push(0);
-  G.push(0);
-  B.push(0);
-  A.push(0);
-  I.push(255);
-  labels.push("Reserved");
+  return { R, G, B, A, I };
+}
 
-  nv.addColormap(SEG_COLORMAP, { R, G, B, A, I, labels });
-  if (nv.volumes.length > 1) {
-    nv.volumes[1].colormap = SEG_COLORMAP;
-  }
+function applySegmentationColormaps(
+  nv: Niivue,
+  legend: RegionLegendEntry[],
+  visibleLabels: Record<number, boolean>,
+  redLabels: number[],
+  showTumorHighlight: boolean,
+) {
+  nv.addColormap(SEG_COLORMAP, buildLabelMap(legend, visibleLabels, showTumorHighlight ? redLabels : undefined));
+  if (nv.volumes[1]) nv.volumes[1].colormap = SEG_COLORMAP;
+  if (nv.volumes.length > 1) nv.updateGLVolume();
 }
 
 export type MprLayout = "multiplanar" | "axial" | "coronal" | "sagittal";
@@ -52,6 +61,7 @@ export type MprViewerHandle = {
   getSliceInfo: () => { index: number; total: number };
   setSlice: (index: number) => void;
   setOverlayOpacity: (opacity: number) => void;
+  setTumorHighlight: (enabled: boolean) => void;
 };
 
 function layoutToSliceType(layout: MprLayout): SLICE_TYPE {
@@ -75,6 +85,9 @@ type Props = {
   height?: number | string;
   regionLegend?: RegionLegendEntry[];
   visibleLabels?: Record<number, boolean>;
+  tumorHighlightLabels?: number[];
+  showTumorHighlight?: boolean;
+  overlayOpacity?: number;
   showMri?: boolean;
   tone?: "default" | "clinical";
   hideCaption?: boolean;
@@ -92,6 +105,9 @@ export const NiiVueMprViewer = forwardRef<MprViewerHandle, Props>(function NiiVu
     height = 420,
     regionLegend = [],
     visibleLabels = {},
+    tumorHighlightLabels = [],
+    showTumorHighlight = false,
+    overlayOpacity = 0.65,
     showMri = true,
     tone = "default",
     hideCaption = false,
@@ -107,14 +123,14 @@ export const NiiVueMprViewer = forwardRef<MprViewerHandle, Props>(function NiiVu
   const baseWindow = useRef<{ min: number; max: number } | null>(null);
   const onReadyRef = useRef(onReady);
   const onLocationChangeRef = useRef(onLocationChange);
-  const viewerConfigRef = useRef({ regionLegend, visibleLabels, showMri });
+  const viewerConfigRef = useRef({ regionLegend, visibleLabels, showMri, tumorHighlightLabels, showTumorHighlight, overlayOpacity });
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(true);
 
   layoutRef.current = layout;
   onReadyRef.current = onReady;
   onLocationChangeRef.current = onLocationChange;
-  viewerConfigRef.current = { regionLegend, visibleLabels, showMri };
+  viewerConfigRef.current = { regionLegend, visibleLabels, showMri, tumorHighlightLabels, showTumorHighlight, overlayOpacity };
 
   useImperativeHandle(ref, () => ({
     zoomBy(factor) {
@@ -131,11 +147,15 @@ export const NiiVueMprViewer = forwardRef<MprViewerHandle, Props>(function NiiVu
     },
     nudgeSlice(delta) {
       const nv = nvRef.current;
-      if (!nv) return;
+      const image = nv?.volumes[0];
+      if (!nv || !image?.dims) return;
       const current = layoutRef.current;
-      if (current === "sagittal") nv.moveCrosshairInVox(delta, 0, 0);
-      else if (current === "coronal") nv.moveCrosshairInVox(0, delta, 0);
-      else nv.moveCrosshairInVox(0, 0, delta);
+      const axis = current === "sagittal" ? 0 : current === "coronal" ? 1 : 2;
+      const total = image.dims[axis + 1] ?? 1;
+      const vox = nv.frac2vox(nv.scene.crosshairPos);
+      const target = Math.max(0, Math.min(total - 1, Math.round(vox[axis] ?? 0) + delta));
+      nv.scene.crosshairPos[axis] = target / Math.max(1, total - 1);
+      nv.createOnLocationChange(2 - axis);
       nv.drawScene();
     },
     setWindow(brightness, contrast) {
@@ -184,18 +204,29 @@ export const NiiVueMprViewer = forwardRef<MprViewerHandle, Props>(function NiiVu
       if (!nv?.volumes[0]?.dims) return;
       const axis = layoutRef.current === "sagittal" ? 0 : layoutRef.current === "coronal" ? 1 : 2;
       const dimensions = nv.volumes[0].dims;
-      const current = nv.vox?.[axis] ?? 0;
       const target = Math.max(0, Math.min((dimensions[axis + 1] ?? 1) - 1, Math.round(index)));
-      const delta = target - current;
-      if (axis === 0) nv.moveCrosshairInVox(delta, 0, 0);
-      else if (axis === 1) nv.moveCrosshairInVox(0, delta, 0);
-      else nv.moveCrosshairInVox(0, 0, delta);
+      const span = Math.max(1, (dimensions[axis + 1] ?? 1) - 1);
+      nv.scene.crosshairPos[axis] = target / span;
+      nv.createOnLocationChange(2 - axis);
       nv.drawScene();
     },
     setOverlayOpacity(opacity) {
       const nv = nvRef.current;
       if (!nv || nv.volumes.length < 2) return;
-      nv.setOpacity(1, Math.max(0, Math.min(1, opacity)));
+      const value = Math.max(0, Math.min(1, opacity));
+      nv.setOpacity(1, value);
+      nv.drawScene();
+    },
+    setTumorHighlight(enabled) {
+      const nv = nvRef.current;
+      if (!nv || !nv.volumes[1]) return;
+      applySegmentationColormaps(
+        nv,
+        viewerConfigRef.current.regionLegend,
+        viewerConfigRef.current.visibleLabels,
+        viewerConfigRef.current.tumorHighlightLabels,
+        enabled,
+      );
       nv.drawScene();
     },
   }));
@@ -222,7 +253,7 @@ export const NiiVueMprViewer = forwardRef<MprViewerHandle, Props>(function NiiVu
       const vox = (location as { vox?: unknown }).vox;
       if (Array.isArray(vox)) onLocationChangeRef.current?.(vox.map(Number));
     };
-    applySegmentationColormap(nv, viewerConfig.regionLegend, viewerConfig.visibleLabels);
+    applySegmentationColormaps(nv, viewerConfig.regionLegend, viewerConfig.visibleLabels, viewerConfig.tumorHighlightLabels, viewerConfig.showTumorHighlight);
 
     (async () => {
       try {
@@ -236,14 +267,15 @@ export const NiiVueMprViewer = forwardRef<MprViewerHandle, Props>(function NiiVu
         if (maskUrl) {
           volumes.push({
             url: maskUrl,
-            colormap: SEG_COLORMAP,
-            opacity: 0.65,
-            cal_min: 0,
-            cal_max: Math.max(3, ...viewerConfig.regionLegend.map((e) => e.label_id)),
+            colormap: "gray",
+            opacity: viewerConfig.overlayOpacity,
+            cal_min: 0.5,
+            cal_max: Math.max(3, ...viewerConfig.regionLegend.map((e) => e.label_id)) + 0.5,
           });
         }
         await nv.loadVolumes(volumes);
         if (cancelled) return;
+        applySegmentationColormaps(nv, viewerConfig.regionLegend, viewerConfig.visibleLabels, viewerConfig.tumorHighlightLabels, viewerConfig.showTumorHighlight);
         const vol = nv.volumes[0];
         if (vol) {
           baseWindow.current = {
@@ -274,12 +306,14 @@ export const NiiVueMprViewer = forwardRef<MprViewerHandle, Props>(function NiiVu
   useEffect(() => {
     const nv = nvRef.current;
     if (!nv || loading) return;
-    applySegmentationColormap(nv, regionLegend, visibleLabels);
+    applySegmentationColormaps(nv, regionLegend, visibleLabels, tumorHighlightLabels, showTumorHighlight);
     if (nv.volumes.length > 0) {
       nv.volumes[0].opacity = showMri ? 1 : 0;
     }
+    if (nv.volumes[1]) nv.volumes[1].opacity = overlayOpacity;
+    if (nv.volumes.length > 1) nv.updateGLVolume();
     nv.drawScene();
-  }, [layout, loading, regionLegend, visibleLabels, showMri]);
+  }, [layout, loading, regionLegend, visibleLabels, showMri, tumorHighlightLabels, showTumorHighlight, overlayOpacity]);
 
   useEffect(() => {
     const nv = nvRef.current;
