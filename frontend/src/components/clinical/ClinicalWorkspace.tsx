@@ -229,10 +229,10 @@ export function ClinicalWorkspace() {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="clinical-workspace-type flex h-full min-h-0 flex-col">
       <div className="grid min-h-0 flex-1 xl:grid-cols-[minmax(0,1fr)_248px]">
         <section ref={stageRef} className="flex min-h-[460px] min-w-0 flex-col bg-[#101820] xl:min-h-0">
-          <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-1 border-b border-white/10 bg-[#101820] px-3 py-1.5 text-[10px]">
+          <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-1 border-b border-white/10 bg-[#101820] px-3 py-1.5 text-xs">
             <span className="text-[#94A3B8]">PATIENT <b className="ml-1 font-medium text-[#F1F5F9]">{detail?.patient_id || "—"}</b></span>
             <span className="text-[#94A3B8]">STUDY <b className="ml-1 font-mono font-medium text-[#F1F5F9]">{scanId}</b></span>
             <span className="text-[#94A3B8]">MODALITY <b className="ml-1 font-medium text-[#F1F5F9]">{detail?.modality || detail?.format?.toUpperCase() || "Not recorded"}</b></span>
@@ -309,7 +309,7 @@ export function ClinicalWorkspace() {
             >
               <span aria-hidden>+</span>
             </IconButton>
-            <span className="px-1 font-mono text-[10px] text-[#94A3B8]">Voxel {voxel}</span>
+            <span className="px-1 font-mono text-xs text-[#94A3B8]">Voxel {voxel}</span>
             <button
               type="button"
               className={`${clinical.btnQuiet} ml-auto`}
@@ -327,7 +327,7 @@ export function ClinicalWorkspace() {
               {fullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
             </IconButton>
           </div>
-          <div className="flex flex-wrap items-center gap-3 border-b border-white/10 px-3 py-1.5 text-[11px] text-[#94A3B8]">
+          <div className="flex flex-wrap items-center gap-3 border-b border-white/10 px-3 py-1.5 text-xs text-[#94A3B8]">
             <span className={clinical.label}>Window / level</span>
             {analysis && (
               <label className="flex items-center gap-2">
@@ -426,7 +426,7 @@ export function ClinicalWorkspace() {
                 {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
               </button>
               <button type="button" className={clinical.btnQuiet} aria-label="Next slice" onClick={() => changeSlice(Math.min(sliceTotal - 1, sliceIndex + 1))}>›</button>
-              <span className="ml-auto whitespace-nowrap font-mono text-[10px] text-[#94A3B8]">{sliceIndex + 1} / {sliceTotal}</span>
+              <span className="ml-auto whitespace-nowrap font-mono text-xs text-[#94A3B8]">{sliceIndex + 1} / {sliceTotal}</span>
             </div>
             <div className="relative mt-1 h-8 border-x border-white/10 bg-[#101820]" style={{ backgroundImage: "repeating-linear-gradient(to right, transparent 0, transparent 19px, rgba(148,163,184,.16) 20px)" }}>
               <input
@@ -445,7 +445,7 @@ export function ClinicalWorkspace() {
             <div className="border-t border-white/10 bg-[#101820] px-2 py-1.5">
               <div className="mb-1 flex items-center justify-between">
                 <p className={clinical.label}>MRI volume thumbnails</p>
-                <span className="font-mono text-[10px] text-[#94A3B8]">{sliceIndex + 1} / {sliceTotal}</span>
+                <span className="font-mono text-xs text-[#94A3B8]">{sliceIndex + 1} / {sliceTotal}</span>
               </div>
               <div className="flex gap-1.5 overflow-x-auto pb-1" role="group" aria-label="MRI slice thumbnails">
                 {detail.preview_slices.map((path, index) => {
@@ -461,7 +461,7 @@ export function ClinicalWorkspace() {
                       className={`shrink-0 border p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22C7A9] ${active ? "border-[#22C7A9]" : "border-white/10 hover:border-[#55A6D9]/70"}`}
                     >
                       <img src={absoluteApiUrl(path)} alt="" loading="lazy" className="h-12 w-16 object-contain bg-black" />
-                      <span className="block text-center font-mono text-[9px] text-[#94A3B8]">{slice + 1}</span>
+                      <span className="block text-center font-mono text-[11px] text-[#94A3B8]">{slice + 1}</span>
                     </button>
                   );
                 })}
@@ -483,7 +483,7 @@ export function ClinicalWorkspace() {
           </button>
           <section className="mt-3 border border-white/10 bg-[#1D2B38] p-2.5">
             <p className={clinical.label}>Analysis status</p>
-            <ol className="mt-2 space-y-2 text-[11px]">
+            <ol className="mt-2 space-y-2 text-xs">
               <li className="flex justify-between gap-2"><span className="text-[#94A3B8]">Study stored</span><time className="text-right text-[#F1F5F9]">{detail?.uploaded_at ? new Date(detail.uploaded_at).toLocaleString() : "Timestamp unavailable"}</time></li>
               <li className="flex justify-between gap-2"><span className="text-[#94A3B8]">Analysis</span><span className="text-right text-[#F1F5F9]">{running ? "Processing" : analysis ? `Completed${detail?.analysis_completed_at ? ` · ${new Date(detail.analysis_completed_at).toLocaleString()}` : ""}` : "Not run"}</span></li>
               <li className="flex justify-between gap-2"><span className="text-[#94A3B8]">PDF report</span><span className="text-right text-[#F1F5F9]">{detail?.report_generated ? "Available" : "Not available"}</span></li>
@@ -502,7 +502,7 @@ export function ClinicalWorkspace() {
           )}
           {analysis && (
             <div className="mt-3 space-y-3">
-              <p className="text-[10px] font-medium uppercase tracking-[0.12em] text-[#55A6D9]">AI generated · review required</p>
+              <p className={clinical.label}>AI generated · review required</p>
               <dl className="space-y-1.5 text-xs">
                 <Info label="Model" value={analysis.model_name || analysis.model_id || "—"} />
                 <Info label="Checkpoint" value={analysis.checkpoint || "—"} />
@@ -524,12 +524,12 @@ export function ClinicalWorkspace() {
                 />
               </dl>
               {analysis.model_fallback && analysis.model_fallback_reason && (
-                <p className="border border-amber-400/30 bg-amber-950/30 px-2 py-1.5 text-[11px] text-amber-100">
+                <p className="border border-amber-400/30 bg-amber-950/30 px-2 py-1.5 text-xs text-amber-100">
                   {analysis.model_fallback_reason}
                 </p>
               )}
               {analysis.clinical_workstation && <ClinicalWorkstationPanel data={analysis.clinical_workstation} />}
-              <p className="border border-white/10 bg-[#1D2B38] px-2 py-1.5 text-[10px] leading-relaxed text-[#94A3B8]">
+              <p className="border border-white/10 bg-[#1D2B38] px-2 py-1.5 text-xs leading-relaxed text-[#94A3B8]">
                 Explainability maps are not produced by the configured inference pipeline.
               </p>
               <div>
@@ -541,7 +541,7 @@ export function ClinicalWorkspace() {
                     {detected.map((region) => (
                       <li
                         key={`${region.label_id ?? region.region}`}
-                        className="flex items-center justify-between gap-2 border border-white/10 bg-[#1D2B38] px-2 py-1 text-[11px]"
+                        className="flex items-center justify-between gap-2 border border-white/10 bg-[#1D2B38] px-2 py-1 text-xs"
                       >
                         <span>{region.region}</span>
                         <span className="font-mono text-[#94A3B8]">
@@ -613,7 +613,7 @@ export function ClinicalWorkspace() {
             </div>
           )}
           <details className="mt-3 border border-white/10 bg-[#17232F] p-2">
-            <summary className="cursor-pointer text-[10px] font-semibold uppercase tracking-[0.12em] text-[#94A3B8]">Study details</summary>
+            <summary className="cursor-pointer text-xs font-semibold tracking-[0.06em] text-[#94A3B8]">Study details</summary>
             <dl className="mt-2 space-y-2 text-xs">
               <Info label="File format" value={detail?.format?.toUpperCase() || "—"} />
               <Info label="Application" value={detail?.application_type || applicationType} />
@@ -621,7 +621,7 @@ export function ClinicalWorkspace() {
               <Info label="Voxel spacing" value={detail?.voxel_size_mm ? detail.voxel_size_mm.map((n) => `${n} mm`).join(" × ") : "—"} />
               <Info label="Orientation" value={detail?.orientation?.join(" · ") || "Not recorded"} />
               {detail?.slice_count != null && <Info label="DICOM slices" value={String(detail.slice_count)} />}
-              <div><dt className="text-[10px] uppercase tracking-[0.12em] text-[#64748B]">Clinical history</dt><dd className="mt-0.5 text-[#F1F5F9]">{detail?.clinical_history?.trim() || "Not recorded in study metadata."}</dd></div>
+              <div><dt className="text-[11px] tracking-[0.04em] text-[#64748B]">Clinical history</dt><dd className="mt-0.5 text-[#F1F5F9]">{detail?.clinical_history?.trim() || "Not recorded in study metadata."}</dd></div>
             </dl>
           </details>
         </aside>
@@ -633,7 +633,7 @@ export function ClinicalWorkspace() {
 function Info({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <dt className="text-[10px] uppercase tracking-[0.12em] text-[#64748B]">{label}</dt>
+      <dt className="text-[11px] tracking-[0.04em] text-[#64748B]">{label}</dt>
       <dd className="mt-0.5 break-all text-[#F1F5F9]">{value}</dd>
     </div>
   );

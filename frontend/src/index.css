@@ -24,3 +24,29 @@ body {
   text-align: initial;
   border: none;
 }
+
+/* Clinical Mode typography: crisp and compact for long workstation sessions. */
+.clinical-root {
+  font-family: var(--font-sans);
+  font-kerning: normal;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  letter-spacing: 0.005em;
+}
+
+/* The PACS canvas keeps its own compact annotations; surrounding controls use
+   the same readable scale as the clinical dashboard and model registry. */
+.clinical-workspace-type [class~="text-[10px]"] {
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+
+.clinical-workspace-type [class~="text-[11px]"] {
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+.clinical-workspace-type .text-xs {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}

@@ -18,7 +18,7 @@ export function ClinicalWorkstationPanel({ data }: Props) {
     <section className={`${clinical.inset} p-2.5 text-left`}>
       <p className={clinical.label}>AI-assisted finding</p>
       <p className="mt-1 text-xs leading-relaxed text-[#F1F5F9]">{data.primary_finding}</p>
-      <dl className="mt-2 space-y-1 text-[11px]">
+      <dl className="mt-2 space-y-1 text-xs">
         <div className="flex justify-between gap-3 text-[#94A3B8]">
           <dt>Location estimate</dt>
           <dd className="text-right text-[#F1F5F9]">{data.location_summary}</dd>
@@ -37,18 +37,18 @@ export function ClinicalWorkstationPanel({ data }: Props) {
           <dt>Model</dt>
           <dd className="text-right text-[#F1F5F9]">
             {data.model_name}
-            {data.msd_task_id ? <span className="block text-[10px] text-[#64748B]">{data.msd_task_id}</span> : null}
+            {data.msd_task_id ? <span className="block text-[11px] text-[#64748B]">{data.msd_task_id}</span> : null}
           </dd>
         </div>
       </dl>
       {data.required_actions.length > 0 && (
-        <ol className="mt-2 list-decimal space-y-0.5 pl-4 text-[11px] text-[#94A3B8]">
+        <ol className="mt-2 list-decimal space-y-0.5 pl-4 text-xs text-[#94A3B8]">
           {data.required_actions.map((action) => (
             <li key={action}>{action}</li>
           ))}
         </ol>
       )}
-      <p className="mt-2 text-[10px] leading-relaxed text-[#64748B]">{data.disclaimer}</p>
+      <p className="mt-2 text-[11px] leading-relaxed text-[#64748B]">{data.disclaimer}</p>
     </section>
   );
 }
