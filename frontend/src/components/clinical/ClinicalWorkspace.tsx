@@ -398,7 +398,11 @@ export function ClinicalWorkspace() {
                   const info = viewerRef.current?.getSliceInfo();
                   if (info) {
                     setSliceTotal(info.total);
-                    const initialSlice = Math.max(0, Math.min(info.total - 1, info.index));
+                    // Niivue can report the volume's last voxel before its first
+                    // location event fires. Starting there hides most lesions;
+                    // open on the volume center so the initial study view shows
+                    // representative anatomy and keeps the tumor overlay in view.
+                    const initialSlice = Math.floor(Math.max(1, info.total) / 2);
                     viewerRef.current?.setSlice(initialSlice);
                     setSliceIndex(initialSlice);
                   }
